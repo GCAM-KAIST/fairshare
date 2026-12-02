@@ -130,7 +130,7 @@ test_that("options are checked", {
   expect_error(fs_options(end = NA), "whole year")
   expect_error(fs_options(gas = "gross_co2"), "only net_co2")
   expect_error(fs_options(warming = 1.55), "warming")
-  expect_error(fs_options(start = 1980), "start")
+  expect_error(fs_options(start = 1840), "start")
   expect_error(fs_options(end = 2030), "end")
   expect_equal(fs_options()$likelihood, 50)
 })

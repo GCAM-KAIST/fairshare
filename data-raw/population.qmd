@@ -1,6 +1,6 @@
 ---
 title: "Population"
-subtitle: "UN World Population Prospects 2024, medium variant, 1950–2100"
+subtitle: "UN World Population Prospects 2024 (medium variant) from 1950, Gapminder v8 for 1850–1949"
 format:
   html:
     embed-resources: true
@@ -45,6 +45,39 @@ world <- raw |> filter(Location == "World", Variant == "Medium") |>
 c(countries = n_distinct(pop$iso3), first_year = min(pop$year), last_year = max(pop$year))
 ```
 
+## Before 1950: Gapminder population v8
+
+Gapminder population v8 (2024-07-29; CC BY 4.0 for its data sheets) gives countries in today's borders from 1800;
+from 1950 it equals UN World Population Prospects. For 1850–1949 each country's Gapminder series is used, scaled to
+its WPP 1950 value (the scale is 1 where the two agree). Territories with no Gapminder series keep their 1950 share
+of Gapminder's world population back to 1850; the column `source` marks them.
+
+```{r gapminder}
+gf <- fs_download("https://gapm.io/dl_popv8", "GM-Population-Dataset-v8.xlsx", dir = cache, manifest = man,
+                  note = "Gapminder population v8 (2024-07-29), CC BY 4.0 for the data sheets")
+gm <- readxl::read_excel(gf, sheet = "data-for-countries-etc-by-year") |>
+  transmute(iso3 = toupper(ifelse(geo == "hos", "vat", geo)), year = as.integer(time), gm = as.numeric(Population))
+gw <- readxl::read_excel(gf, sheet = "data-for-world-by-year") |>
+  transmute(year = as.integer(time), gm_world = as.numeric(Population))
+w1950 <- pop |> filter(year == 1950) |> select(iso3, country, w1950 = pop_thousand)
+scale <- gm |> filter(year == 1950) |> select(iso3, gm1950 = gm) |> inner_join(w1950, by = "iso3") |>
+  mutate(scale = w1950 * 1000 / gm1950)
+summary(scale$scale)
+early_gm <- gm |> filter(year >= 1850, year <= 1949) |> inner_join(scale, by = "iso3") |>
+  transmute(iso3, country, year, pop_thousand = gm * scale / 1000, source = "Gapminder v8")
+missing <- setdiff(w1950$iso3, unique(early_gm$iso3))
+early_share <- tidyr::expand_grid(iso3 = missing, year = 1850:1949) |>
+  left_join(w1950, by = "iso3") |>
+  left_join(gw, by = "year") |>
+  mutate(pop_thousand = w1950 * gm_world / gw$gm_world[gw$year == 1950], source = "1950 share of world") |>
+  select(iso3, country, year, pop_thousand, source)
+pop <- bind_rows(early_gm, early_share, mutate(pop, source = "UN WPP 2024")) |> arrange(iso3, year)
+tibble(source = c("Gapminder v8", "1950 share of world"), countries = c(n_distinct(early_gm$iso3), length(missing)),
+       million_people_1900 = c(sum(early_gm$pop_thousand[early_gm$year == 1900]),
+                               sum(early_share$pop_thousand[early_share$year == 1900])) / 1000)
+missing
+```
+
 ## Territories counted in another country's emissions
 
 The Global Carbon Project fossil CO2 dataset (2026v11, methodology note, section 2.4) states that Western
@@ -61,15 +94,23 @@ pop |> filter(iso3 != iso3_emissions, year == 2025) |> select(iso3, country, iso
 ## Checks
 
 ```{r checks}
-# every country has every year 1950-2100
-stopifnot(all(table(pop$iso3) == length(1950:2100)))
+# every country has every year 1850-2100
+stopifnot(all(table(pop$iso3) == length(1850:2100)))
 # no missing or negative values
 stopifnot(!anyNA(pop$pop_thousand), all(pop$pop_thousand >= 0))
-# countries add up to the World row
+# from 1950 the countries add up to the WPP World row
 chk <- pop |> group_by(year) |> summarise(sum = sum(pop_thousand)) |> inner_join(world, by = "year") |>
   mutate(rel_diff = sum / world - 1)
 summary(chk$rel_diff)
 stopifnot(max(abs(chk$rel_diff)) < 1e-4)
+# before 1950 the countries are close to Gapminder's world (WPP has more territories than Gapminder)
+pop |> filter(year %in% c(1850, 1900, 1949)) |> group_by(year) |> summarise(countries = sum(pop_thousand) * 1000) |>
+  left_join(gw, by = "year") |> mutate(rel_diff = countries / gm_world - 1)
+# no jump between 1949 and 1950
+jump <- pop |> filter(year %in% c(1949, 1950)) |> select(iso3, year, pop_thousand) |>
+  tidyr::pivot_wider(names_from = year, values_from = pop_thousand, names_prefix = "y") |>
+  mutate(growth = y1950 / y1949 - 1) |> arrange(desc(abs(growth)))
+head(jump, 5)
 # Kosovo
 pop |> filter(grepl("Kosovo", country)) |> distinct(iso3, country)
 ```
@@ -85,10 +126,13 @@ file.size(out)
 ## Chart
 
 ```{r chart, fig.width = 7.1, fig.height = 4.2}
-chk |>
-  ggplot(aes(year, world / 1e6)) +
-  geom_line(linewidth = 0.8) +
-  labs(title = "World population (billion)", x = NULL, y = "Population (billion)",
-       caption = "UN World Population Prospects 2024, medium variant; sum of countries and areas.") +
+pop |> group_by(year, source) |> summarise(pop = sum(pop_thousand) / 1e6, .groups = "drop") |>
+  mutate(source = factor(source, levels = c("1950 share of world", "Gapminder v8", "UN WPP 2024"))) |>
+  ggplot(aes(year, pop, fill = source)) +
+  geom_area() +
+  scale_fill_manual(values = fs_colours()[c(7, 3, 1)], name = NULL) +
+  labs(title = "World population by source (billion)", x = NULL, y = "Population (billion)",
+       caption = "Sum of countries and areas; WPP 2024 medium variant from 1950.") +
+  guides(fill = guide_legend(reverse = TRUE)) +
   fs_theme()
 ```

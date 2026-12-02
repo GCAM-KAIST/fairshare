@@ -1,8 +1,8 @@
 #' Run several option sets and stack the results
 #'
 #' @param options A list of `fs_options` objects. By default: net CO2 with the IPCC budget for every warming level,
-#'   staying within the budget and with overshoot, from 1990; and the past window 1990 to `data_end` for all four
-#'   gas bases.
+#'   staying within the budget and with overshoot, from 1990, and staying within it from 1850; and the past windows
+#'   1990 and 1850 to `data_end` for all four gas bases.
 #' @param data The list from `fs_data()`.
 #' @return One long data frame: the columns of `fs_share()` plus the options of each run.
 fs_run <- function(options = NULL, data = fs_data()) {
@@ -11,7 +11,10 @@ fs_run <- function(options = NULL, data = fs_data()) {
       unlist(lapply(seq(1.5, 2.0, 0.1), function(w) {
         lapply(c("within", "overshoot"), function(b) fs_options(warming = w, budget = b))
       }), recursive = FALSE),
-      lapply(c("net_co2", "gross_co2", "net_ghg", "gross_ghg"), function(g) fs_options(gas = g, end = 2025))
+      lapply(seq(1.5, 2.0, 0.1), function(w) fs_options(warming = w, start = 1850)),
+      unlist(lapply(c(1990, 1850), function(s) {
+        lapply(c("net_co2", "gross_co2", "net_ghg", "gross_ghg"), function(g) fs_options(gas = g, start = s, end = 2025))
+      }), recursive = FALSE)
     )
   }
   res <- lapply(options, function(o) {

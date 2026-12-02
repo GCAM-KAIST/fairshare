@@ -8,7 +8,7 @@
 #'   `"net_ghg"`, `"gross_ghg"` (CO2 plus CH4, N2O and F-gases, AR6 GWP100). Only `"net_co2"` has an IPCC budget,
 #'   so the other bases take past windows and single past years only.
 #' @param warming Warming level of the IPCC budget, 1.5 to 2.0 in steps of 0.1 (degrees C above 1850-1900).
-#' @param start First year of the window (1990 or later in version 1).
+#' @param start First year of the window, 1850 or later.
 #' @param end Last year of the window: `"budget"` (the past to `data_end` plus the remaining IPCC budget), or a
 #'   past year (`data_end` or earlier) for an accounting of the past only.
 #' @param pop_end Last year of the population weights when `end = "budget"`.
@@ -40,7 +40,7 @@ fs_options <- function(rule = "equal_per_capita", gas = "net_co2", warming = 1.5
   if (is.null(single_year)) {
     start <- whole(start, "start")
     pop_end <- whole(pop_end, "pop_end")
-    if (start < 1990 || start > data_end) stop("start must be between 1990 and ", data_end, " in version 1")
+    if (start < 1850 || start > data_end) stop("start must be between 1850 and ", data_end)
     if (identical(end, "budget")) {
       if (gas != "net_co2") stop("only net_co2 has an IPCC budget; give a past end year for ", gas)
       if (pop_end <= data_end || pop_end > 2100) stop("pop_end must be after ", data_end, " and at most 2100")
@@ -51,7 +51,7 @@ fs_options <- function(rule = "equal_per_capita", gas = "net_co2", warming = 1.5
     }
   } else {
     single_year <- whole(single_year, "single_year")
-    if (single_year < 1990 || single_year > 2100) stop("single_year must be between 1990 and 2100 in version 1")
+    if (single_year < 1850 || single_year > 2100) stop("single_year must be between 1850 and 2100")
   }
   structure(list(rule = rule, gas = gas, warming = warming, likelihood = 50, start = as.integer(start), end = end,
                  pop_end = as.integer(pop_end), single_year = single_year, budget = budget,

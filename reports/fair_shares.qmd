@@ -107,6 +107,23 @@ runs |> filter(iso3 %in% sel) |>
   fs_theme()
 ```
 
+## Window start: 1990 or 1850
+
+The same budget, with the window starting in 1850 instead of 1990: more past emissions count, and population is
+weighted from 1850.
+
+```{r chart-start, fig.width = 7.1, fig.height = 4.8}
+st <- bind_rows(r |> mutate(start = "1990"), fs_share(fs_options(start = 1850), d) |> mutate(start = "1850"))
+st |> filter(iso3 %in% sel) |>
+  ggplot(aes(remaining / 1000, reorder(country, remaining), colour = start)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_point(size = 2.5) +
+  scale_colour_manual(values = fs_colours()[c(7, 1)], name = "Window from") +
+  labs(title = "Remaining fair share, net CO2, 1.5 °C (GtCO2)", x = "Remaining fair share (GtCO2)", y = NULL,
+       caption = "The 10 largest emitters of net CO2 in 2025. Population 1850-1949: Gapminder v8.") +
+  fs_theme()
+```
+
 ## Likelihood translation
 
 Each row holds the 50 % budget of one warming level fixed; the columns give the likelihood at which that budget

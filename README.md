@@ -2,7 +2,10 @@
 
 National fair shares of the IPCC remaining carbon budget, for every country, from public data.
 
-Version 1: equal per capita shares of the IPCC AR6 remaining carbon budget at 50 % likelihood.
+Equal per capita shares of the IPCC AR6 remaining carbon budget at 50 % likelihood, with windows from 1850.
+
+Before 1992 the fossil CO2 source splits former states (USSR, Yugoslavia, Czechoslovakia and others) into today's
+countries by their shares in the first year after the split, and calls USSR values before 1985 tentative.
 
 ## Use
 
@@ -24,7 +27,7 @@ res <- fs_run(data = d)                                      # every country, de
 |---|---|---|
 | `gas` | `net_co2`, `gross_co2`, `net_ghg`, `gross_ghg` | `net_co2` |
 | `warming` | 1.5, 1.6, …, 2.0 (°C above 1850–1900; likelihood fixed at 50 %) | 1.5 |
-| `start` | first year of the window, 1990 or later | 1990 |
+| `start` | first year of the window, 1850 or later | 1990 |
 | `end` | `"budget"` (the past plus the remaining IPCC budget) or a past year | `"budget"` |
 | `pop_end` | last year of the population weights for a budget window | 2050 |
 | `single_year` | one year: that year's population shares | — |
@@ -62,6 +65,7 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 | Land-use CO2, 1850–2025 | Global Carbon Budget 2026, https://doi.org/10.18160/GCP-2026 | CC BY 4.0 |
 | CH4, N2O, F-gases, 1850–2025 | PRIMAP-hist v2.8, https://doi.org/10.5281/zenodo.22876287 | CC BY-NC-SA 4.0 |
 | Population, 1950–2100 | UN World Population Prospects 2024, medium variant | CC BY 3.0 IGO |
+| Population, 1850–1949 | Gapminder population v8 (today's borders), scaled to WPP in 1950 | CC BY 4.0 |
 | Remaining carbon budgets | IPCC AR6 WGI Table 5.8, https://doi.org/10.1017/9781009157896.007 | IPCC |
 | Overshoot amounts | IPCC AR6 WGIII SPM Table SPM.2 | IPCC |
 

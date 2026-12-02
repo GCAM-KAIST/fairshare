@@ -1,7 +1,8 @@
 #' Read the processed input tables
 #'
 #' @param dir Folder holding the processed tables; by default the package's `extdata` folder.
-#' @return A list with `population` (iso3, country, year, pop_thousand), `co2_fossil` (iso3, year, mtco2),
+#' @return A list with `population` (iso3, country, year, pop_thousand, source, iso3_emissions; 1850-2100),
+#'   `co2_fossil` (iso3, year, mtco2),
 #'   `co2_landuse` (iso3, year, mtco2, n_models), `other_gases` (iso3, year, mtco2e), `rcb` (IPCC AR6 WGI Table 5.8)
 #'   and `wg3` (IPCC AR6 WGIII Table SPM.2).
 fs_data <- function(dir = system.file("extdata", package = "fairshare")) {
