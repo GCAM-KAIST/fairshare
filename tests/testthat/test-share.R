@@ -1,6 +1,6 @@
 test_that("the budget is the IPCC value less the 2020-2025 global net CO2", {
   d <- toy_data()
-  b <- fs_budget(fs_options(warming = 1.5), d)
+  b <- fs_budget(fs_options(warming = 1.5, landuse = "bookkeeping"), d)
   emitted <- (6 * (10000 + 2000 + 300 + 500) + sum(5000 + 100 * (2020:2025 - 2018)) + 6 * 1950) / 1000
   expect_equal(b$budget_2020, 500)
   expect_equal(b$emitted_2020_to_end, emitted)
@@ -12,7 +12,7 @@ test_that("the budget is the IPCC value less the 2020-2025 global net CO2", {
 
 test_that("a budget window splits the window total by person-years", {
   d <- toy_data()
-  o <- fs_options(warming = 1.8, start = 2018, pop_end = 2050)
+  o <- fs_options(warming = 1.8, start = 2018, pop_end = 2050, landuse = "bookkeeping")
   r <- fs_share(o, d)
   expect_true(fs_check(r))
   py <- c(AAA = 1100 * 33, BBB = sum(2000 + 10 * (2018:2050 - 2018)), CCC = 500 * 33)
@@ -52,7 +52,7 @@ test_that("a single future year gives the population share only", {
 
 test_that("year-by-year debts add up to zero and match a direct calculation", {
   d <- toy_data()
-  r <- fs_share(fs_options(gas = "net_ghg", start = 2018, end = 2025), d)
+  r <- fs_share(fs_options(gas = "net_ghg", start = 2018, end = 2025, landuse = "bookkeeping"), d)
   expect_true(fs_check(r))
   expect_equal(sum(r$debt), 0, tolerance = 1e-9)
   years <- 2018:2025
@@ -68,11 +68,14 @@ test_that("year-by-year debts add up to zero and match a direct calculation", {
 
 test_that("gas bases add the right parts", {
   d <- toy_data()
-  g <- function(gas) fs_share(fs_options(gas = gas, start = 2025, end = 2025), d)$emitted
+  g <- function(gas, lu = "inventory") fs_share(fs_options(gas = gas, start = 2025, end = 2025, landuse = lu), d)$emitted
   expect_equal(g("gross_co2"), c(10000, 5700, 2000))
-  expect_equal(g("net_co2"), c(9900, 7700, 2000))
+  expect_equal(g("net_co2", "bookkeeping"), c(9900, 7700, 2000))
   expect_equal(g("gross_ghg"), c(13000, 5700, 3000))
-  expect_equal(g("net_ghg"), c(12900, 7700, 3000))
+  expect_equal(g("net_ghg", "bookkeeping"), c(12900, 7700, 3000))
+  # national-inventory land use is the default
+  expect_equal(g("net_co2"), c(9500, 6700, 2000))
+  expect_equal(g("net_ghg"), c(12500, 6700, 3000))
 })
 
 test_that("overshoot adds the WGIII net-negative amount before the peak and as a removal", {
@@ -139,7 +142,8 @@ test_that("inventory land use lowers the budget by 170 GtCO2 and is counted on t
 })
 
 test_that("options are checked", {
-  expect_error(fs_options(gas = "gross_co2", end = 2025, landuse = "inventory"), "net bases")
+  expect_silent(fs_options(gas = "gross_co2", start = 1850, end = 2025))
+  expect_silent(fs_options(start = 1850, landuse = "bookkeeping"))
   expect_error(fs_options(start = 1850, landuse = "inventory"), "1990")
   expect_error(fs_options(start = 1995.5), "whole year")
   expect_error(fs_options(end = "Budget"), "budget")
@@ -159,4 +163,38 @@ test_that("the translation table interpolates between the IPCC columns", {
   expect_equal(x$likelihood_pct, 67 + (550 - 500) / (550 - 400) * 16)
   expect_equal(tr$label[tr$ref_warming == 1.5 & tr$warming == 2.0], "above 83 %")
   expect_equal(tr$label[tr$ref_warming == 2.0 & tr$warming == 1.5], "below 17 %")
+})
+
+test_that("five-yearly targets decline exponentially and add up to the remaining fair share", {
+  d <- toy_data()
+  d$rcb$budget_gtco2[d$rcb$warming_c == 2.0 & d$rcb$likelihood_pct == 50] <- 5000
+  r <- fs_share(fs_options(warming = 2.0, start = 2018, landuse = "bookkeeping"), d)
+  tg <- fs_targets(r)
+  expect_equal(sort(unique(tg$year)), seq(2030, 2100, 5))
+  for (i in seq_len(nrow(r))) {
+    x <- tg[tg$iso3 == r$iso3[i], ]
+    if (r$remaining[i] > 0) {
+      k <- r$emitted_last[i] / r$remaining[i]
+      expect_equal(x$target, r$emitted_last[i] * exp(-k * (x$year - 2025)))
+      # the integral of the decline from 2025 on equals the remaining fair share
+      f <- function(t) r$emitted_last[i] * exp(-k * (t - 2025))
+      expect_equal(stats::integrate(f, 2025, 2025 + 40 / k)$value, r$remaining[i] * (1 - exp(-40)), tolerance = 1e-6)
+      expect_equal(x$status[1], "decline")
+    } else {
+      expect_true(all(x$target == 0))
+      expect_equal(x$to_buy[1], -r$remaining[i])
+      expect_equal(x$status[1], "used up")
+    }
+  }
+  expect_error(fs_targets(fs_share(fs_options(gas = "gross_co2", start = 2018, end = 2025), d)), "budget window")
+})
+
+test_that("a used-up share gives zero targets", {
+  d <- toy_data()
+  d$rcb$budget_gtco2[d$rcb$warming_c == 1.5 & d$rcb$likelihood_pct == 50] <- 125
+  r <- fs_share(fs_options(warming = 1.5, start = 2018, landuse = "bookkeeping"), d)
+  tg <- fs_targets(r)
+  used <- r$iso3[r$remaining <= 0]
+  expect_gt(length(used), 0)
+  expect_true(all(tg$target[tg$iso3 %in% used] == 0))
 })

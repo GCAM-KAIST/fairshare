@@ -1,9 +1,9 @@
 #' Run several option sets and stack the results
 #'
 #' @param options A list of `fs_options` objects. By default: net CO2 with the IPCC budget for every warming level,
-#'   staying within the budget and with overshoot, from 1990; staying within it from 1850; staying within it from
-#'   1990 with national-inventory land use; and the past windows 1990 and 1850 to `data_end` for all four gas bases,
-#'   plus 1990 to `data_end` with inventory land use for the net bases.
+#'   from 1990 with national-inventory land use (staying within the budget and with overshoot) and with bookkeeping
+#'   land use (within), and from 1850 with bookkeeping land use (within); and the past windows 1990 to `data_end` for
+#'   all four gas bases (net bases on both land-use bases) and 1850 to `data_end` (bookkeeping).
 #' @param data The list from `fs_data()`.
 #' @return One long data frame: the columns of `fs_share()` plus the options of each run.
 fs_run <- function(options = NULL, data = fs_data()) {
@@ -14,12 +14,11 @@ fs_run <- function(options = NULL, data = fs_data()) {
       unlist(lapply(warmings, function(w) {
         lapply(c("within", "overshoot"), function(b) fs_options(warming = w, budget = b))
       }), recursive = FALSE),
-      lapply(warmings, function(w) fs_options(warming = w, start = 1850)),
-      lapply(warmings, function(w) fs_options(warming = w, landuse = "inventory")),
-      unlist(lapply(c(1990, 1850), function(s) {
-        lapply(gases, function(g) fs_options(gas = g, start = s, end = 2025))
-      }), recursive = FALSE),
-      lapply(c("net_co2", "net_ghg"), function(g) fs_options(gas = g, end = 2025, landuse = "inventory"))
+      lapply(warmings, function(w) fs_options(warming = w, landuse = "bookkeeping")),
+      lapply(warmings, function(w) fs_options(warming = w, start = 1850, landuse = "bookkeeping")),
+      lapply(gases, function(g) fs_options(gas = g, end = 2025)),
+      lapply(c("net_co2", "net_ghg"), function(g) fs_options(gas = g, end = 2025, landuse = "bookkeeping")),
+      lapply(gases, function(g) fs_options(gas = g, start = 1850, end = 2025, landuse = "bookkeeping"))
     )
   }
   res <- lapply(options, function(o) {

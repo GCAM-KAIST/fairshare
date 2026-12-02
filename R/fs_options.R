@@ -19,22 +19,19 @@
 #' @param overshoot_category IPCC AR6 WGIII category whose net-negative CO2 after net zero sets the overshoot:
 #'   `"C2"` (return after high overshoot) or `"C1"` (limited overshoot).
 #' @param data_end Latest year of the historical data.
-#' @param landuse Land-use accounting for the net bases: `"bookkeeping"` (the models behind the IPCC budgets) or
-#'   `"inventory"` (national greenhouse gas inventories, from 1990; the budget is then 170 GtCO2 lower, as in IPCC
-#'   AR6 WGIII Cross-Chapter Box 6).
+#' @param landuse Land-use accounting for the net bases: `"inventory"` (national greenhouse gas inventories, from
+#'   1990; the budget is then 170 GtCO2 lower, as in IPCC AR6 WGIII Cross-Chapter Box 6) or `"bookkeeping"` (the
+#'   models behind the IPCC budgets; needed for net-basis windows or years before 1990). Ignored for the gross bases.
 #' @return A list of class `fs_options`.
 fs_options <- function(rule = "equal_per_capita", gas = "net_co2", warming = 1.5, start = 1990, end = "budget",
                        pop_end = 2050, single_year = NULL, budget = "within", overshoot_category = "C2",
-                       data_end = 2025, landuse = "bookkeeping") {
+                       data_end = 2025, landuse = "inventory") {
   rule <- match.arg(rule, "equal_per_capita")
   gas <- match.arg(gas, c("net_co2", "gross_co2", "net_ghg", "gross_ghg"))
-  landuse <- match.arg(landuse, c("bookkeeping", "inventory"))
-  if (landuse == "inventory" && gas %in% c("gross_co2", "gross_ghg")) {
-    stop("landuse = \"inventory\" applies to the net bases only")
-  }
+  landuse <- match.arg(landuse, c("inventory", "bookkeeping"))
   first <- if (is.null(single_year)) start else single_year
-  if (landuse == "inventory" && is.numeric(first) && first < 1990) {
-    stop("national inventories start in 1990; use a window or year from 1990 with landuse = \"inventory\"")
+  if (landuse == "inventory" && gas %in% c("net_co2", "net_ghg") && is.numeric(first) && first < 1990) {
+    stop("national inventories start in 1990; for a net-basis window or year before 1990 use landuse = \"bookkeeping\"")
   }
   budget <- match.arg(budget, c("within", "overshoot"))
   overshoot_category <- match.arg(overshoot_category, c("C2", "C1"))

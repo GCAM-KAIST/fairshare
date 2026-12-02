@@ -9,7 +9,8 @@
 #' Debt (also reported) is the year-by-year form of Neumayer (2000) and Matthews (2016):
 #' sum over past years of [country emissions - global emissions x population share in that year].
 #' "Global" means the sum over the countries covered; international bunkers are outside it.
-#' `years_left` (remaining / emissions in `data_end`) is given for budget windows only.
+#' `years_left` (remaining / emissions in `data_end`) is given for budget windows only; `emitted_last` is the
+#' country's emissions in `data_end` (NA when the window ends before it).
 #'
 #' @param opts An `fs_options` object.
 #' @param data The list from `fs_data()`.
@@ -131,6 +132,7 @@ fs_share <- function(opts, data) {
     remaining_t_per_capita = as.numeric(remaining) / pop_last * 1000,
     years_left = if (!is.null(budget)) ifelse(!is.na(e_last) & e_last > 0, as.numeric(remaining) / e_last, NA_real_)
                  else NA_real_,
+    emitted_last = as.numeric(e_last),
     debt = as.numeric(debt[iso]),
     stringsAsFactors = FALSE
   )

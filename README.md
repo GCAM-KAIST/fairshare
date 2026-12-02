@@ -13,11 +13,12 @@ countries by their shares in the first year after the split, and calls USSR valu
 pkgload::load_all()          # from the repository folder
 d <- fs_data()
 
-fs_share(fs_options(), d)                                   # net CO2, 1.5 °C, window from 1990
+fs_share(fs_options(), d)                                   # net CO2 (inventory land use), 1.5 °C, from 1990
 fs_share(fs_options(warming = 2.0, budget = "overshoot"), d) # overshoot and return by 2100
 fs_share(fs_options(gas = "net_ghg", end = 2025), d)         # past window 1990-2025 only
 fs_share(fs_options(single_year = 2035), d)                  # population shares of one year
 fs_translate(d$rcb)                                          # likelihood translation table
+fs_targets(fs_share(fs_options(), d))                       # five-yearly targets, exponential decline
 res <- fs_run(data = d)                                      # every country, default option grid
 ```
 
@@ -33,7 +34,7 @@ res <- fs_run(data = d)                                      # every country, de
 | `single_year` | one year: that year's population shares | — |
 | `budget` | `within` (never exceeded) or `overshoot` (exceeded, back by 2100) | `within` |
 | `overshoot_category` | `C2` or `C1` (IPCC AR6 WGIII category setting the overshoot amount) | `C2` |
-| `landuse` | `bookkeeping` (the models behind the IPCC budgets) or `inventory` (national inventories, windows from 1990; budget 170 GtCO2 lower) | `bookkeeping` |
+| `landuse` | `inventory` (national inventories, windows from 1990; budget 170 GtCO2 lower) or `bookkeeping` (the models behind the IPCC budgets; needed for net-basis windows before 1990) | `inventory` |
 
 Only `net_co2` has an IPCC budget; the other gas bases take past windows and single past years.
 
@@ -47,6 +48,9 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
   and shipping keep their 2025 share.
 - Inventory land use: the IPCC gives the budget comparable with national inventories as 170 GtCO2 lower (AR6
   WGIII Chapter 7, Cross-Chapter Box 6); land use from 2020 is then counted on the inventory basis.
+- Five-yearly targets (`fs_targets()`): emissions decline exponentially from their 2025 level, E(t) = E2025 × exp(−k (t − 2025)),
+  with k = E2025 / remaining, so that emissions from 2026 on add up to the remaining fair share. With no remaining
+  fair share the targets are zero and the shortfall is the amount to buy or remove.
 - Overshoot: the peak is higher by the IPCC AR6 WGIII net-negative CO2 after net zero (C2: 360 GtCO2, C1: 220 GtCO2),
   less the bunkers' share; each country gets its share of it before the peak and removes it again by 2100.
 - Coverage: 219 countries. Western Sahara, Monaco and the Holy See are counted with Morocco, France and Italy, as in
@@ -57,8 +61,12 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 ## Output columns (`fs_share()`)
 
 `iso3`, `country`, `share`, `fair`, `emitted`, `remaining`, `remaining_t_per_capita` (2025 population),
-`years_left` (remaining / 2025 emissions; budget windows only), `debt`; with overshoot also `removal` and
+`years_left` (remaining / 2025 emissions; budget windows only), `emitted_last` (2025 emissions), `debt`; with
+overshoot also `removal` and
 `fair_peak`. Emissions in MtCO2 (MtCO2e for the GHG bases).
+
+`fs_targets()`: `iso3`, `country`, `year`, `target` (MtCO2 per year), `change_pct` (against 2025),
+`rate_pct_per_year`, `status` (`decline`, `used up`, `no positive emissions`), `to_buy` (MtCO2), `after_last_pct`.
 
 ## Data
 
@@ -76,7 +84,7 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 Processed tables are in `inst/extdata` (see `inst/extdata/SOURCES.md`); each keeps its source's license. They are
 rebuilt by rendering the Quarto notebooks in `data-raw/` (downloads are cached in `data-raw/cache` and listed with
 sha256 in `data-raw/manifest.csv`). The results report is `reports/fair_shares.qmd`, with every country in
-`reports/fair_shares.csv.gz`.
+`reports/fair_shares.csv.gz` and the five-yearly targets in `reports/fair_share_targets.csv.gz`.
 
 ## License
 

@@ -18,9 +18,9 @@ test_that("the processed data give consistent results for every default option s
   # the inventory budget after 2025 is the IPCC budget less 170 GtCO2, less inventory-basis 2020-2025 emissions
   bi <- fs_budget(fs_options(landuse = "inventory"), d)
   expect_equal(bi$budget_2020, 330)
-  expect_lt(bi$emitted_2020_to_end, fs_budget(fs_options(), d)$emitted_2020_to_end)
+  expect_lt(bi$emitted_2020_to_end, fs_budget(fs_options(landuse = "bookkeeping"), d)$emitted_2020_to_end)
   # the 2020-2025 global net CO2 is about 250 GtCO2
-  b <- fs_budget(fs_options(), d)
+  b <- fs_budget(fs_options(landuse = "bookkeeping"), d)
   expect_gt(b$emitted_2020_to_end, 230)
   expect_lt(b$emitted_2020_to_end, 270)
 })
