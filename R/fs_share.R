@@ -34,7 +34,10 @@ fs_share <- function(opts, data) {
   }
   fossil <- part(data$co2_fossil, "mtco2")
   parts <- list(fossil = fossil)
-  if (opts$gas %in% c("net_co2", "net_ghg")) parts$landuse <- part(data$co2_landuse, "mtco2")
+  if (opts$gas %in% c("net_co2", "net_ghg")) {
+    lu <- if (identical(opts$landuse, "inventory")) data$co2_landuse_inventory else data$co2_landuse
+    parts$landuse <- part(lu, "mtco2")
+  }
   if (opts$gas %in% c("gross_ghg", "net_ghg")) parts$other <- part(data$other_gases, "mtco2e")
 
   names_tab <- unique(p0[p0$iso3 == p0$iso3_emissions, c("iso3", "country")])

@@ -23,11 +23,17 @@ toy_data <- function() {
     data.frame(iso3 = "BBB", year = hy, mtco2 = 2000, n_models = 3),
     data.frame(iso3 = "WLD", year = hy, mtco2 = 1950, n_models = 3)
   )
+  landuse_inventory <- rbind(
+    data.frame(iso3 = "AAA", year = hy, mtco2 = -500, source = "test"),
+    data.frame(iso3 = "BBB", year = hy, mtco2 = 1000, source = "test"),
+    data.frame(iso3 = "WLD", year = hy, mtco2 = 400, source = NA)
+  )
   other <- rbind(
     data.frame(iso3 = "AAA", year = hy, mtco2e = 3000),
     data.frame(iso3 = "CCC", year = hy, mtco2e = 1000)
   )
-  list(population = pop, co2_fossil = fossil, co2_landuse = landuse, other_gases = other,
+  list(population = pop, co2_fossil = fossil, co2_landuse = landuse, co2_landuse_inventory = landuse_inventory,
+       other_gases = other,
        rcb = utils::read.csv(system.file("extdata", "ipcc_ar6_wg1_table_5_8.csv", package = "fairshare")),
        wg3 = utils::read.csv(system.file("extdata", "ipcc_ar6_wg3_table_spm2.csv", package = "fairshare")))
 }

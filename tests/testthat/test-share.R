@@ -124,7 +124,23 @@ test_that("fs_run records the options of each run", {
   expect_equal(k$budget, c("within", NA, NA))
 })
 
+test_that("inventory land use lowers the budget by 170 GtCO2 and is counted on the same basis", {
+  d <- toy_data()
+  o <- fs_options(warming = 1.5, landuse = "inventory", start = 2018)
+  b <- fs_budget(o, d)
+  fossil_world <- 6 * (10000 + 2000 + 300 + 500) + sum(5000 + 100 * (2020:2025 - 2018))
+  expect_equal(b$inventory_adjustment, 170)
+  expect_equal(b$budget_2020, 500 - 170)
+  expect_equal(b$emitted_2020_to_end, (fossil_world + 6 * 400) / 1000)
+  expect_equal(b$bunker_share, 800 / (10000 + 5700 + 2000 + 800 + 400))
+  r <- fs_share(o, d)
+  expect_true(fs_check(r))
+  expect_equal(r$emitted, c(8 * 9500, sum(5000 + 100 * (0:7)) + 8 * 1000, 8 * 2000))
+})
+
 test_that("options are checked", {
+  expect_error(fs_options(gas = "gross_co2", end = 2025, landuse = "inventory"), "net bases")
+  expect_error(fs_options(start = 1850, landuse = "inventory"), "1990")
   expect_error(fs_options(start = 1995.5), "whole year")
   expect_error(fs_options(end = "Budget"), "budget")
   expect_error(fs_options(end = NA), "whole year")

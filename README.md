@@ -33,6 +33,7 @@ res <- fs_run(data = d)                                      # every country, de
 | `single_year` | one year: that year's population shares | — |
 | `budget` | `within` (never exceeded) or `overshoot` (exceeded, back by 2100) | `within` |
 | `overshoot_category` | `C2` or `C1` (IPCC AR6 WGIII category setting the overshoot amount) | `C2` |
+| `landuse` | `bookkeeping` (the models behind the IPCC budgets) or `inventory` (national inventories, windows from 1990; budget 170 GtCO2 lower) | `bookkeeping` |
 
 Only `net_co2` has an IPCC budget; the other gas bases take past windows and single past years.
 
@@ -44,6 +45,8 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 - Debt = Σ over past years of (country emissions − global emissions × population share that year).
 - Budget: IPCC AR6 WGI Table 5.8 from 1 January 2020, less the global net CO2 of 2020–2025; international aviation
   and shipping keep their 2025 share.
+- Inventory land use: the IPCC gives the budget comparable with national inventories as 170 GtCO2 lower (AR6
+  WGIII Chapter 7, Cross-Chapter Box 6); land use from 2020 is then counted on the inventory basis.
 - Overshoot: the peak is higher by the IPCC AR6 WGIII net-negative CO2 after net zero (C2: 360 GtCO2, C1: 220 GtCO2),
   less the bunkers' share; each country gets its share of it before the peak and removes it again by 2100.
 - Coverage: 219 countries. Western Sahara, Monaco and the Holy See are counted with Morocco, France and Italy, as in
@@ -63,6 +66,7 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 |---|---|---|
 | Fossil and industry CO2, 1750–2025 | Global Carbon Project fossil CO2 dataset 2026v11, https://doi.org/10.5281/zenodo.23667912 | CC BY 4.0 |
 | Land-use CO2, 1850–2025 | Global Carbon Budget 2026, https://doi.org/10.18160/GCP-2026 | CC BY 4.0 |
+| Land-use CO2, national inventories, 1990–2025 | LULUCF Data Hub v4.1.0, https://doi.org/10.5281/zenodo.23559424 | CC BY 4.0 |
 | CH4, N2O, F-gases, 1850–2025 | PRIMAP-hist v2.8, https://doi.org/10.5281/zenodo.22876287 | CC BY-NC-SA 4.0 |
 | Population, 1950–2100 | UN World Population Prospects 2024, medium variant | CC BY 3.0 IGO |
 | Population, 1850–1949 | Gapminder population v8 (today's borders), scaled to WPP in 1950 | CC BY 4.0 |

@@ -124,6 +124,40 @@ st |> filter(iso3 %in% sel) |>
   fs_theme()
 ```
 
+## Land use: bookkeeping models or national inventories
+
+National inventories count more of the land sink as human-caused. With `landuse = "inventory"`, land use comes
+from the national inventories (LULUCF Data Hub v4.1.0, from 1990) and the IPCC budget from 2020 is 170 GtCO2 lower
+(IPCC AR6 WGIII Chapter 7, Cross-Chapter Box 6); land use in 2020–2025 is counted on the inventory basis too.
+
+```{r chart-landuse-budget, fig.width = 7.1, fig.height = 4.4}
+lb <- bind_rows(lapply(seq(1.5, 2.0, 0.1), function(w) {
+  bind_rows(tibble(warming = w, basis = "Bookkeeping models", rem = fs_budget(fs_options(warming = w), d)$remaining),
+            tibble(warming = w, basis = "National inventories",
+                   rem = fs_budget(fs_options(warming = w, landuse = "inventory"), d)$remaining))
+}))
+ggplot(lb, aes(warming, rem, colour = basis)) +
+  geom_line(linewidth = 0.9) + geom_point(size = 2) +
+  scale_colour_manual(values = fs_colours()[c(1, 4)], name = NULL) +
+  scale_x_continuous(breaks = seq(1.5, 2.0, 0.1)) +
+  labs(title = "Remaining CO2 budget after 2025 at 50 % likelihood (GtCO2)", x = "Warming level (°C)", y = "GtCO2",
+       caption = "Inventory basis: IPCC budget less 170 GtCO2, less inventory-basis net CO2 of 2020-2025.") +
+  fs_theme()
+```
+
+```{r chart-landuse, fig.width = 7.1, fig.height = 5}
+lu <- bind_rows(r |> mutate(basis = "Bookkeeping models"),
+                fs_share(fs_options(landuse = "inventory"), d) |> mutate(basis = "National inventories"))
+lu |> filter(iso3 %in% c(sel, "KOR")) |>
+  ggplot(aes(remaining / 1000, reorder(country, remaining), colour = basis)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_point(size = 2.5) +
+  scale_colour_manual(values = fs_colours()[c(1, 4)], name = NULL) +
+  labs(title = "Remaining fair share, net CO2, 1.5 °C (GtCO2)", x = "Remaining fair share (GtCO2)", y = NULL,
+       caption = "The 10 largest emitters of net CO2 in 2025, and Korea. Window from 1990.") +
+  fs_theme()
+```
+
 ## Likelihood translation
 
 Each row holds the 50 % budget of one warming level fixed; the columns give the likelihood at which that budget

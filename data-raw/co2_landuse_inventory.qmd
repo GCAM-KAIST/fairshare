@@ -1,0 +1,111 @@
+---
+title: "Land-use CO2, national inventories"
+subtitle: "LULUCF Data Hub v4.1.0, gap-filled national inventories, 1990–2025"
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+---
+
+```{r setup}
+root <- normalizePath("..")
+pkgload::load_all(root, quiet = TRUE)
+library(dplyr)
+library(ggplot2)
+cache <- file.path(root, "data-raw", "cache")
+man <- file.path(root, "data-raw", "manifest.csv")
+out <- file.path(root, "inst", "extdata", "co2_landuse_inventory.csv.gz")
+```
+
+## Source
+
+The LULUCF Data Hub v4.1.0 (2026-11-10, https://doi.org/10.5281/zenodo.23559424, CC BY 4.0): national greenhouse gas
+inventory (NGHGI) land-use CO2 for 1990–2025, gap-filled where a country has not reported. Category `LULUCF`, gas
+`CO2`, MtCO2 per year. `WRD` is the world; `EU27` is dropped.
+
+National inventories count more of the land sink as human-caused than the bookkeeping models behind the IPCC
+budgets. The IPCC (AR6 WGIII Chapter 7, Cross-Chapter Box 6) gives the inventory-comparable remaining budget as
+170 GtCO2 lower than the models' budget for pathways in line with 1.5 °C and well below 2 °C; `fs_budget()` uses
+that.
+
+```{r download}
+f <- fs_download("https://zenodo.org/records/23559424/files/timeseries_NGHGI_gap-filled_4.1.0.csv?download=1",
+                 "timeseries_NGHGI_gap-filled_4.1.0.csv", dir = cache, manifest = man,
+                 note = "LULUCF Data Hub v4.1.0, doi:10.5281/zenodo.23559424, CC BY 4.0")
+raw <- readr::read_csv(f, na = "", show_col_types = FALSE, progress = FALSE)
+raw |> filter(Category == "LULUCF", Gas == "CO2") |> count(Source)
+```
+
+## Tidy
+
+```{r tidy}
+inv <- raw |>
+  filter(Category == "LULUCF", Gas == "CO2", ISO3 != "EU27") |>
+  transmute(iso3 = ifelse(ISO3 == "WRD", "WLD", ISO3), year = as.integer(Year), mtco2 = CFluxes_yr,
+            source = Source) |>
+  arrange(iso3, year)
+stopifnot(!any(duplicated(inv[, c("iso3", "year")])))
+c(countries = n_distinct(inv$iso3[inv$iso3 != "WLD"]), first_year = min(inv$year), last_year = max(inv$year))
+```
+
+Countries with no inventory series take the Global Carbon Budget estimate translated to the inventory definition,
+from the same Data Hub release (`timeseries_GCB_translated_4.1.0.csv`), where it exists. The world row stays the
+Data Hub's world.
+
+```{r fill}
+tf <- fs_download("https://zenodo.org/records/23559424/files/timeseries_GCB_translated_4.1.0.csv?download=1",
+                  "timeseries_GCB_translated_4.1.0.csv", dir = cache, manifest = man,
+                  note = "LULUCF Data Hub v4.1.0, doi:10.5281/zenodo.23559424, CC BY 4.0")
+tr <- readr::read_csv(tf, na = "", show_col_types = FALSE, progress = FALSE) |>
+  filter(Category == "LULUCF", Gas == "CO2", !ISO3 %in% c("WRD", "EU27"), !ISO3 %in% inv$iso3) |>
+  transmute(iso3 = ISO3, year = as.integer(Year), mtco2 = CFluxes_yr,
+            source = "GCB translated to the inventory definition")
+tr |> group_by(iso3) |> summarise(mean_2016_2025 = mean(mtco2[year >= 2016]))
+inv <- bind_rows(inv, tr) |> arrange(iso3, year)
+```
+
+## Checks
+
+```{r checks}
+# the inventory countries add up to the world row (the filled countries are not in it)
+inv |> filter(is.na(source) | source != "GCB translated to the inventory definition") |>
+  mutate(group = ifelse(iso3 == "WLD", "world", "countries")) |>
+  group_by(year, group) |> summarise(mtco2 = sum(mtco2), .groups = "drop") |>
+  tidyr::pivot_wider(names_from = group, values_from = mtco2) |>
+  mutate(difference = world - countries) |> filter(year %in% c(1990, 2000, 2010, 2020, 2025))
+# countries in the population file without an inventory series (their land use counts as zero)
+pop <- readr::read_csv(file.path(root, "inst", "extdata", "population.csv.gz"), na = "", show_col_types = FALSE)
+fos <- readr::read_csv(file.path(root, "inst", "extdata", "co2_fossil.csv.gz"), na = "", show_col_types = FALSE)
+covered <- intersect(unique(pop$iso3_emissions), unique(fos$iso3))
+setdiff(covered, inv$iso3)
+# codes that are not countries in the population file
+setdiff(unique(inv$iso3), c(pop$iso3, "WLD"))
+# Korea
+inv |> filter(iso3 == "KOR", year %in% c(1990, 2000, 2010, 2020, 2025))
+```
+
+## Output
+
+```{r write}
+inv$mtco2 <- round(inv$mtco2, 6)
+readr::write_csv(inv, out, na = "")
+file.size(out)
+```
+
+## Chart
+
+```{r chart, fig.width = 7.1, fig.height = 4.2}
+bk <- readr::read_csv(file.path(root, "inst", "extdata", "co2_landuse.csv.gz"), na = "", show_col_types = FALSE) |>
+  filter(iso3 == "WLD", year >= 1990) |> transmute(year, mtco2, basis = "Bookkeeping models (Global Carbon Budget 2026)")
+bind_rows(bk, inv |> filter(iso3 == "WLD") |> transmute(year, mtco2, basis = "National inventories (LULUCF Data Hub v4.1.0)")) |>
+  ggplot(aes(year, mtco2 / 1000, colour = basis)) +
+  geom_hline(yintercept = 0, linewidth = 0.3) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(values = fs_colours()[c(1, 4)], name = NULL) +
+  labs(title = "World land-use CO2 (GtCO2 per year)", x = NULL, y = "GtCO2 per year",
+       caption = "Positive: net emission; negative: net removal.") +
+  guides(colour = guide_legend(ncol = 1)) +
+  fs_theme()
+```
