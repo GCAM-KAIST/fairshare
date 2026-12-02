@@ -142,7 +142,10 @@ gases |> filter(iso3 %in% sel) |>
   fs_theme()
 ```
 
-## Open choices (for the user's decision)
+## Alternatives to the defaults
+
+Decided 2026-12-03: population weights to 2050, overshoot amount from category C2, person-years over the whole
+window, and no likelihood number outside the IPCC columns (17–83 %). The charts below show the alternatives.
 
 ### Last year of the population weights
 
