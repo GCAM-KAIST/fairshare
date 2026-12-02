@@ -1,0 +1,94 @@
+---
+title: "IPCC budgets"
+subtitle: "Remaining carbon budgets at 50 % likelihood, the update to 2025, the likelihood translation table and the overshoot amounts"
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+---
+
+```{r setup}
+root <- normalizePath("..")
+pkgload::load_all(root, quiet = TRUE)
+library(dplyr)
+library(ggplot2)
+d <- fs_data(file.path(root, "inst", "extdata"))
+```
+
+## IPCC AR6 WGI remaining carbon budgets
+
+IPCC AR6 WGI Chapter 5, Table 5.8 (https://doi.org/10.1017/9781009157896.007): remaining budget of net
+anthropogenic CO2 from 1 January 2020, GtCO2, rounded to 50 GtCO2, one row per 0.1 °C of warming since
+1850–1900, one column per TCRE percentile. The 1.5, 1.7 and 2.0 °C rows equal SPM Table SPM.2. The likelihood used
+here is fixed at 50 %.
+
+```{r table}
+d$rcb |> filter(warming_c >= 1.5, warming_c <= 2.0) |>
+  tidyr::pivot_wider(names_from = likelihood_pct, values_from = budget_gtco2, names_prefix = "p")
+```
+
+```{r chart-table, fig.width = 7.1, fig.height = 4.6}
+d$rcb |> filter(warming_c >= 1.5, warming_c <= 2.0) |>
+  mutate(likelihood = factor(paste0(likelihood_pct, " %"), levels = paste0(c(17, 33, 50, 67, 83), " %"))) |>
+  ggplot(aes(warming_c, budget_gtco2, colour = likelihood)) +
+  geom_line(linewidth = 0.8) + geom_point(size = 2) +
+  scale_colour_manual(values = fs_colours()[c(2, 3, 1, 4, 6)], name = "Likelihood") +
+  scale_x_continuous(breaks = seq(1.5, 2.0, 0.1)) +
+  labs(title = "Remaining CO2 budget from 1 January 2020 (GtCO2)", x = "Warming level (°C above 1850–1900)",
+       y = "Remaining budget (GtCO2)", caption = "IPCC AR6 WGI Table 5.8.") +
+  guides(colour = guide_legend(nrow = 1)) +
+  fs_theme()
+```
+
+## Update to the end of 2025
+
+The global net CO2 of 2020–2025 is taken off: fossil and industry CO2 including international bunkers (Global
+Carbon Project, `WLD`) plus land-use CO2 (Global Carbon Budget, `Global`), the same accounting as the IPCC budget.
+International aviation and shipping keep their 2025 share of global net CO2; the rest is for countries.
+
+```{r update}
+b <- bind_rows(lapply(seq(1.5, 2.0, 0.1), function(w) {
+  x <- fs_budget(fs_options(warming = w), d)
+  tibble(warming_c = w, budget_2020 = x$budget_2020, emitted_2020_2025 = x$emitted_2020_to_end,
+         remaining_2026 = x$remaining, bunker_share = x$bunker_share, remaining_countries = x$remaining_countries)
+}))
+b
+```
+
+```{r chart-update, fig.width = 7.1, fig.height = 4.2}
+b |>
+  select(warming_c, `From 2020` = budget_2020, `From 2026` = remaining_2026) |>
+  tidyr::pivot_longer(-warming_c) |>
+  ggplot(aes(warming_c, value, colour = name)) +
+  geom_line(linewidth = 0.8) + geom_point(size = 2) +
+  scale_colour_manual(values = fs_colours()[c(3, 1)], name = NULL) +
+  scale_x_continuous(breaks = seq(1.5, 2.0, 0.1)) +
+  labs(title = "Remaining CO2 budget at 50 % likelihood (GtCO2)", x = "Warming level (°C above 1850–1900)",
+       y = "Remaining budget (GtCO2)",
+       caption = paste0("IPCC AR6 WGI Table 5.8, less ", round(b$emitted_2020_2025[1]), " GtCO2 emitted in 2020–2025.")) +
+  fs_theme()
+```
+
+## Likelihood translation table
+
+Each row holds the 50 % budget of one warming level fixed and gives the likelihood at which that same budget keeps
+warming below each column's level, interpolated linearly between the IPCC columns. Outside 17–83 % the table gives
+no number.
+
+```{r translate}
+tr <- fs_translate(d$rcb)
+tr |> select(ref_warming, budget_gtco2, warming, label) |>
+  tidyr::pivot_wider(names_from = warming, values_from = label, names_prefix = "below ")
+```
+
+## Overshoot amounts
+
+IPCC AR6 WGIII SPM Table SPM.2: median cumulative net CO2 from 2020, and the net-negative CO2 after net zero
+(GtCO2). The overshoot option adds the C2 amount (return after high overshoot) to the peak; the C1 amount
+(limited overshoot) is an alternative.
+
+```{r wg3}
+d$wg3
+```

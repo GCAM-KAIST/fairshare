@@ -1,0 +1,94 @@
+---
+title: "Population"
+subtitle: "UN World Population Prospects 2024, medium variant, 1950–2100"
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+---
+
+```{r setup}
+root <- normalizePath("..")
+pkgload::load_all(root, quiet = TRUE)
+library(dplyr)
+library(ggplot2)
+cache <- file.path(root, "data-raw", "cache")
+man <- file.path(root, "data-raw", "manifest.csv")
+out <- file.path(root, "inst", "extdata", "population.csv.gz")
+```
+
+## Source
+
+UN World Population Prospects 2024, total population by sex, CSV (license CC BY 3.0 IGO).
+
+```{r download}
+f <- fs_download(
+  "https://population.un.org/wpp/assets/Excel%20Files/1_Indicator%20(Standard)/CSV_FILES/WPP2024_TotalPopulationBySex.csv.gz",
+  "WPP2024_TotalPopulationBySex.csv.gz", dir = cache, manifest = man,
+  note = "UN World Population Prospects 2024, CC BY 3.0 IGO")
+raw <- readr::read_csv(f, show_col_types = FALSE, progress = FALSE)
+names(raw)[1] <- "SortOrder"
+table(raw$Variant)[c("Medium", "High", "Low")]
+```
+
+## Countries and areas, medium variant
+
+```{r tidy}
+pop <- raw |>
+  filter(LocTypeName == "Country/Area", Variant == "Medium", !is.na(ISO3_code), ISO3_code != "") |>
+  transmute(iso3 = ISO3_code, country = Location, year = as.integer(Time), pop_thousand = PopTotal) |>
+  arrange(iso3, year)
+world <- raw |> filter(Location == "World", Variant == "Medium") |>
+  transmute(year = as.integer(Time), world = PopTotal)
+c(countries = n_distinct(pop$iso3), first_year = min(pop$year), last_year = max(pop$year))
+```
+
+## Territories counted in another country's emissions
+
+The Global Carbon Project fossil CO2 dataset (2026v11, methodology note, section 2.4) states that Western
+Sahara's emissions are included in Morocco's, Monaco's in France's and the Holy See's in Italy's. Their population
+is therefore counted with those countries: the column `iso3_emissions` names the country whose emissions include
+them.
+
+```{r territories}
+merge_into <- c(ESH = "MAR", MCO = "FRA", VAT = "ITA")
+pop$iso3_emissions <- ifelse(pop$iso3 %in% names(merge_into), merge_into[pop$iso3], pop$iso3)
+pop |> filter(iso3 != iso3_emissions, year == 2025) |> select(iso3, country, iso3_emissions, pop_thousand)
+```
+
+## Checks
+
+```{r checks}
+# every country has every year 1950-2100
+stopifnot(all(table(pop$iso3) == length(1950:2100)))
+# no missing or negative values
+stopifnot(!anyNA(pop$pop_thousand), all(pop$pop_thousand >= 0))
+# countries add up to the World row
+chk <- pop |> group_by(year) |> summarise(sum = sum(pop_thousand)) |> inner_join(world, by = "year") |>
+  mutate(rel_diff = sum / world - 1)
+summary(chk$rel_diff)
+stopifnot(max(abs(chk$rel_diff)) < 1e-4)
+# Kosovo
+pop |> filter(grepl("Kosovo", country)) |> distinct(iso3, country)
+```
+
+## Output
+
+```{r write}
+pop$pop_thousand <- round(pop$pop_thousand, 3)
+readr::write_csv(pop, out)
+file.size(out)
+```
+
+## Chart
+
+```{r chart, fig.width = 7.1, fig.height = 4.2}
+chk |>
+  ggplot(aes(year, world / 1e6)) +
+  geom_line(linewidth = 0.8) +
+  labs(title = "World population (billion)", x = NULL, y = "Population (billion)",
+       caption = "UN World Population Prospects 2024, medium variant; sum of countries and areas.") +
+  fs_theme()
+```

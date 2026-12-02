@@ -1,0 +1,17 @@
+#' Read the processed input tables
+#'
+#' @param dir Folder holding the processed tables; by default the package's `extdata` folder.
+#' @return A list with `population` (iso3, country, year, pop_thousand), `co2_fossil` (iso3, year, mtco2),
+#'   `co2_landuse` (iso3, year, mtco2, n_models), `other_gases` (iso3, year, mtco2e), `rcb` (IPCC AR6 WGI Table 5.8)
+#'   and `wg3` (IPCC AR6 WGIII Table SPM.2).
+fs_data <- function(dir = system.file("extdata", package = "fairshare")) {
+  rd <- function(f, ...) readr::read_csv(file.path(dir, f), show_col_types = FALSE, progress = FALSE, ...)
+  list(
+    population  = rd("population.csv.gz"),
+    co2_fossil  = rd("co2_fossil.csv.gz"),
+    co2_landuse = rd("co2_landuse.csv.gz"),
+    other_gases = rd("other_gases.csv.gz"),
+    rcb         = rd("ipcc_ar6_wg1_table_5_8.csv"),
+    wg3         = rd("ipcc_ar6_wg3_table_spm2.csv")
+  )
+}

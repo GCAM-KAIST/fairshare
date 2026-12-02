@@ -1,0 +1,120 @@
+---
+title: "Land-use CO2"
+subtitle: "Global Carbon Budget 2026, national land-use change emissions, 1850–2025"
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+---
+
+```{r setup}
+root <- normalizePath("..")
+pkgload::load_all(root, quiet = TRUE)
+library(dplyr)
+library(ggplot2)
+cache <- file.path(root, "data-raw", "cache")
+man <- file.path(root, "data-raw", "manifest.csv")
+out <- file.path(root, "inst", "extdata", "co2_landuse.csv.gz")
+```
+
+## Source
+
+Global Carbon Budget 2026, national land-use change carbon emissions (https://doi.org/10.18160/GCP-2026,
+CC BY 4.0). Three bookkeeping models, BLUE, OSCAR and LUCE, one sheet each, in Tg C per year by country name, with
+`Global`, `DISPUTED`, `OTHER` and `EU27` columns. This is the land-use accounting of the IPCC AR6 carbon budgets.
+
+The site serves the file through a download page; the copy in the cache was fetched from it on 2026-12-02.
+
+```{r download}
+f <- fs_download("https://globalcarbonbudget.org/download/3707/?tmstv=1793961822",
+                 "National_LandUseChange_Carbon_Emissions_2026.xlsx", dir = cache, manifest = man,
+                 note = "Global Carbon Budget 2026 national land-use change, doi:10.18160/GCP-2026, CC BY 4.0; fetched 2026-12-02 through the site's download page")
+readxl::excel_sheets(f)
+```
+
+## Read the three models
+
+```{r read}
+read_model <- function(sheet) {
+  x <- readxl::read_excel(f, sheet = sheet, col_names = FALSE, .name_repair = "minimal")
+  hdr <- unlist(x[8, ])
+  stopifnot(grepl("Tg C", hdr[1]))
+  body <- x[-(1:8), ]
+  names(body) <- c("year", hdr[-1])
+  body <- body[, !is.na(names(body)) & names(body) != ""]
+  body |>
+    mutate(across(everything(), as.numeric)) |>
+    tidyr::pivot_longer(-year, names_to = "name", values_to = "tgc") |>
+    mutate(model = sheet, year = as.integer(year))
+}
+luc <- bind_rows(lapply(c("BLUE", "OSCAR", "LUCE"), read_model))
+range(luc$year)
+```
+
+## Country codes
+
+Names are matched to the ISO3 codes of the fossil CO2 file and of UN World Population Prospects. `Global` becomes
+`WLD`. Vatican City goes to Italy, as in the fossil CO2 data. `DISPUTED`, `OTHER` and `EU27` are not countries and
+are dropped; `DISPUTED` and `OTHER` remain inside `Global`.
+
+```{r codes}
+fos <- readr::read_csv(file.path(cache, "GCB2026v11_MtCO2_flat.csv"), na = "", show_col_types = FALSE,
+                       col_types = readr::cols(Country = "c", `ISO 3166-1 alpha-3` = "c", .default = "d"))
+pop <- readr::read_csv(file.path(root, "inst", "extdata", "population.csv.gz"), na = "", show_col_types = FALSE)
+lookup <- bind_rows(
+  distinct(fos, name = Country, iso3 = `ISO 3166-1 alpha-3`),
+  distinct(pop, name = country, iso3),
+  tibble(name = "Vatican City", iso3 = "ITA")
+) |> mutate(key = tolower(name), iso3 = ifelse(iso3 == "KSV", "XKX", iso3)) |> distinct(key, .keep_all = TRUE)
+luc <- luc |> mutate(iso3 = lookup$iso3[match(tolower(name), lookup$key)])
+luc |> filter(is.na(iso3)) |> distinct(name)
+luc <- luc |> filter(!is.na(iso3))
+```
+
+## Mean of the models
+
+```{r mean}
+lu <- luc |>
+  group_by(iso3, year, model) |> summarise(tgc = sum(tgc), .groups = "drop") |>
+  group_by(iso3, year) |>
+  summarise(mtco2 = mean(tgc, na.rm = TRUE) * 3.664, n_models = sum(!is.na(tgc)), .groups = "drop") |>
+  filter(n_models > 0)
+table(lu$n_models[lu$year >= 1990])
+c(countries = n_distinct(lu$iso3[lu$iso3 != "WLD"]), first_year = min(lu$year), last_year = max(lu$year))
+```
+
+## Checks
+
+```{r checks}
+# the countries add up to the Global column, apart from DISPUTED and OTHER
+chk <- lu |> filter(year >= 1990) |>
+  mutate(group = ifelse(iso3 == "WLD", "global", "countries")) |>
+  group_by(year, group) |> summarise(mtco2 = sum(mtco2), .groups = "drop") |>
+  tidyr::pivot_wider(names_from = group, values_from = mtco2) |>
+  mutate(rest = global - countries)
+chk |> filter(year %in% c(1990, 2000, 2010, 2020, 2025))
+# Korea, as an example
+lu |> filter(iso3 == "KOR", year %in% c(1990, 2000, 2010, 2020, 2025))
+```
+
+## Output
+
+```{r write}
+lu$mtco2 <- round(lu$mtco2, 6)
+readr::write_csv(lu, out, na = "")
+file.size(out)
+```
+
+## Chart
+
+```{r chart, fig.width = 7.1, fig.height = 4.2}
+luc |> filter(iso3 == "WLD", year >= 1960) |>
+  ggplot(aes(year, tgc * 3.664 / 1000, colour = model)) +
+  geom_line(linewidth = 0.8) +
+  scale_colour_manual(values = fs_colours()[c(2, 3, 4)], name = NULL) +
+  labs(title = "Global land-use change CO2 by bookkeeping model (GtCO2 per year)", x = NULL,
+       y = "Emissions (GtCO2 per year)", caption = "Global Carbon Budget 2026, national land-use change file, Global column.") +
+  fs_theme()
+```

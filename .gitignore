@@ -1,0 +1,10 @@
+.Rproj.user/
+.Rhistory
+.RData
+.Ruserdata
+.quarto/
+.claude/
+data-raw/cache/
+data-raw/*_files/
+data-raw/*.html
+reports/*_files/

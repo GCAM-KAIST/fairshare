@@ -1,0 +1,75 @@
+# fairshare
+
+National fair shares of the IPCC remaining carbon budget, for every country, from public data.
+
+Version 1: equal per capita shares of the IPCC AR6 remaining carbon budget at 50 % likelihood.
+
+## Use
+
+```r
+pkgload::load_all()          # from the repository folder
+d <- fs_data()
+
+fs_share(fs_options(), d)                                   # net CO2, 1.5 °C, window from 1990
+fs_share(fs_options(warming = 2.0, budget = "overshoot"), d) # overshoot and return by 2100
+fs_share(fs_options(gas = "net_ghg", end = 2025), d)         # past window 1990-2025 only
+fs_share(fs_options(single_year = 2035), d)                  # population shares of one year
+fs_translate(d$rcb)                                          # likelihood translation table
+res <- fs_run(data = d)                                      # every country, default option grid
+```
+
+## Options (`fs_options()`)
+
+| Option | Values | Default |
+|---|---|---|
+| `gas` | `net_co2`, `gross_co2`, `net_ghg`, `gross_ghg` | `net_co2` |
+| `warming` | 1.5, 1.6, …, 2.0 (°C above 1850–1900; likelihood fixed at 50 %) | 1.5 |
+| `start` | first year of the window, 1990 or later | 1990 |
+| `end` | `"budget"` (the past plus the remaining IPCC budget) or a past year | `"budget"` |
+| `pop_end` | last year of the population weights for a budget window | 2050 |
+| `single_year` | one year: that year's population shares | — |
+| `budget` | `within` (never exceeded) or `overshoot` (exceeded, back by 2100) | `within` |
+| `overshoot_category` | `C2` or `C1` (IPCC AR6 WGIII category setting the overshoot amount) | `C2` |
+
+Only `net_co2` has an IPCC budget; the other gas bases take past windows and single past years.
+
+## Method
+
+- Share = the country's person-years in the window / the world's.
+- Fair = share × (the countries' emissions from `start` to 2025 + the remaining budget for countries).
+- Remaining = fair − the country's emissions from `start` to 2025. Negative: more than its share already emitted.
+- Debt = Σ over past years of (country emissions − global emissions × population share that year).
+- Budget: IPCC AR6 WGI Table 5.8 from 1 January 2020, less the global net CO2 of 2020–2025; international aviation
+  and shipping keep their 2025 share.
+- Overshoot: the peak is higher by the IPCC AR6 WGIII net-negative CO2 after net zero (C2: 360 GtCO2, C1: 220 GtCO2),
+  less the bunkers' share; each country gets its share of it before the peak and removes it again by 2100.
+- Coverage: 219 countries. Western Sahara, Monaco and the Holy See are counted with Morocco, France and Italy, as in
+  the fossil CO2 source. Fifteen territories with no emission series of their own (Puerto Rico, Guam, the US Virgin
+  Islands, Jersey, Guernsey, the Isle of Man and others, 4 million people in 2025) are left out; the source does not say which
+  country's series holds their emissions.
+
+## Output columns (`fs_share()`)
+
+`iso3`, `country`, `share`, `fair`, `emitted`, `remaining`, `remaining_t_per_capita` (2025 population),
+`years_left` (remaining / 2025 emissions; budget windows only), `debt`; with overshoot also `removal` and
+`fair_peak`. Emissions in MtCO2 (MtCO2e for the GHG bases).
+
+## Data
+
+| Data | Source | License |
+|---|---|---|
+| Fossil and industry CO2, 1750–2025 | Global Carbon Project fossil CO2 dataset 2026v11, https://doi.org/10.5281/zenodo.23667912 | CC BY 4.0 |
+| Land-use CO2, 1850–2025 | Global Carbon Budget 2026, https://doi.org/10.18160/GCP-2026 | CC BY 4.0 |
+| CH4, N2O, F-gases, 1850–2025 | PRIMAP-hist v2.8, https://doi.org/10.5281/zenodo.22876287 | CC BY-NC-SA 4.0 |
+| Population, 1950–2100 | UN World Population Prospects 2024, medium variant | CC BY 3.0 IGO |
+| Remaining carbon budgets | IPCC AR6 WGI Table 5.8, https://doi.org/10.1017/9781009157896.007 | IPCC |
+| Overshoot amounts | IPCC AR6 WGIII SPM Table SPM.2 | IPCC |
+
+Processed tables are in `inst/extdata` (see `inst/extdata/SOURCES.md`); each keeps its source's license. They are
+rebuilt by rendering the Quarto notebooks in `data-raw/` (downloads are cached in `data-raw/cache` and listed with
+sha256 in `data-raw/manifest.csv`). The results report is `reports/fair_shares.qmd`, with every country in
+`reports/fair_shares.csv.gz`.
+
+## License
+
+Code: ECL-2.0, KAIST IAM Group (see `LICENSE`). Data files: the licenses of their sources, as listed above.

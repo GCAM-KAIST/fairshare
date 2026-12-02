@@ -1,0 +1,105 @@
+---
+title: "Fossil and industry CO2"
+subtitle: "Global Carbon Project fossil CO2 dataset 2026v11, 1750–2025"
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+---
+
+```{r setup}
+root <- normalizePath("..")
+pkgload::load_all(root, quiet = TRUE)
+library(dplyr)
+library(ggplot2)
+cache <- file.path(root, "data-raw", "cache")
+man <- file.path(root, "data-raw", "manifest.csv")
+out <- file.path(root, "inst", "extdata", "co2_fossil.csv.gz")
+```
+
+## Source
+
+Andrew & Peters, the Global Carbon Project's fossil CO2 emissions dataset, version 2026v11
+(https://doi.org/10.5281/zenodo.23667912, CC BY 4.0). Territorial emissions in MtCO2 by ISO3 code, with the world
+(`WLD`), international aviation (`XIA`) and international shipping (`XIS`) as separate entities.
+
+```{r download}
+z <- "https://zenodo.org/records/23667912/files/"
+f <- fs_download(paste0(z, "GCB2026v11_MtCO2_flat.csv?download=1"), "GCB2026v11_MtCO2_flat.csv",
+                 dir = cache, manifest = man,
+                 note = "Global Carbon Project fossil CO2 2026v11, doi:10.5281/zenodo.23667912, CC BY 4.0")
+fs_download(paste0(z, "GCB2026v11_MtCO2_flat_metadata.json?download=1"), "GCB2026v11_MtCO2_flat_metadata.json",
+            dir = cache, manifest = man, note = "metadata of the above")
+raw <- readr::read_csv(f, na = "", show_col_types = FALSE, progress = FALSE,
+                       col_types = readr::cols(Country = "c", `ISO 3166-1 alpha-3` = "c", .default = "d"))
+```
+
+## Tidy
+
+- Kosovo is `KSV` in this file and `XKX` in UN World Population Prospects; it is recoded to `XKX`.
+- Three entities have no ISO code. Ryukyu Islands (data 1965–1972) is added to Japan, and Pacific Islands (Palau)
+  to Palau, as its name in the source says; up to 1991 that series also covers today's Micronesia and Marshall
+  Islands (about 0.2 MtCO2 a year), which have their own values from 1992. Kuwaiti Oil Fires (1991, 478 MtCO2) is
+  not a country's territorial series in the source; it stays outside the country totals, like the bunkers, and is
+  part of the world total.
+- Some countries have no values in a few years after 1990, mostly before their independence, when the source
+  counts their emissions with the former country (Eritrea, Timor-Leste, Kosovo, Micronesia, Marshall Islands,
+  Namibia, Christmas Island). Missing values count as zero.
+
+```{r tidy}
+raw |> filter(is.na(`ISO 3166-1 alpha-3`)) |> group_by(Country) |>
+  summarise(years_with_values = sum(!is.na(Total) & Total != 0), mtco2_total = sum(Total, na.rm = TRUE))
+fos <- raw |>
+  mutate(iso3 = case_when(`ISO 3166-1 alpha-3` == "KSV" ~ "XKX",
+                          Country == "Ryukyu Islands" ~ "JPN",
+                          Country == "Pacific Islands (Palau)" ~ "PLW",
+                          TRUE ~ `ISO 3166-1 alpha-3`)) |>
+  filter(!is.na(iso3)) |>
+  group_by(iso3, year = as.integer(Year)) |>
+  summarise(mtco2 = if (all(is.na(Total))) NA_real_ else sum(Total, na.rm = TRUE), .groups = "drop") |>
+  arrange(iso3, year)
+c(entities = n_distinct(fos$iso3), first_year = min(fos$year), last_year = max(fos$year))
+```
+
+## Checks
+
+```{r checks}
+# the world equals countries plus bunkers; the difference is the source's statistical difference
+chk <- fos |>
+  filter(year >= 1990) |>
+  mutate(group = ifelse(iso3 == "WLD", "world", ifelse(iso3 %in% c("XIA", "XIS"), "bunkers", "countries"))) |>
+  group_by(year, group) |> summarise(mtco2 = sum(mtco2, na.rm = TRUE), .groups = "drop") |>
+  tidyr::pivot_wider(names_from = group, values_from = mtco2) |>
+  mutate(difference = world - countries - bunkers, rel_difference = difference / world)
+chk |> filter(year %in% c(1990, 1991, 2000, 2010, 2020, 2024, 2025))
+# apart from 1991 (Kuwaiti oil fires) the difference is rounding
+chk |> filter(year != 1991) |> summarise(max_rel_difference = max(abs(rel_difference)))
+# countries with missing values from 1990
+fos |> filter(year >= 1990, !iso3 %in% c("WLD", "XIA", "XIS"), is.na(mtco2)) |> count(iso3)
+```
+
+## Output
+
+```{r write}
+fos$mtco2 <- round(fos$mtco2, 6)
+readr::write_csv(fos, out, na = "")
+file.size(out)
+```
+
+## Chart
+
+```{r chart, fig.width = 7.1, fig.height = 4.2}
+chk |>
+  select(year, countries, bunkers) |>
+  tidyr::pivot_longer(-year) |>
+  mutate(name = factor(name, levels = c("bunkers", "countries"),
+                       labels = c("International aviation and shipping", "Countries"))) |>
+  ggplot(aes(year, value / 1000, fill = name)) +
+  geom_col(width = 0.9) +
+  scale_fill_manual(values = fs_colours()[c(3, 1)], name = NULL) +
+  labs(title = "Fossil and industry CO2 (GtCO2 per year)", x = NULL, y = "Emissions (GtCO2 per year)",
+       caption = "Global Carbon Project fossil CO2 dataset 2026v11.") +
+  fs_theme()
+```

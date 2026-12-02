@@ -1,0 +1,98 @@
+---
+title: "CH4, N2O and F-gases"
+subtitle: "PRIMAP-hist v2.8, national totals without land use, AR6 GWP100, 1750–2025"
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+---
+
+```{r setup}
+root <- normalizePath("..")
+pkgload::load_all(root, quiet = TRUE)
+library(dplyr)
+library(ggplot2)
+cache <- file.path(root, "data-raw", "cache")
+man <- file.path(root, "data-raw", "manifest.csv")
+out <- file.path(root, "inst", "extdata", "other_gases.csv.gz")
+```
+
+## Source
+
+Gütschow & Pflüger, PRIMAP-hist v2.8 (https://doi.org/10.5281/zenodo.22876287), **license CC BY-NC-SA 4.0**: the
+file written here carries the same license. Scenario `HISTCR` (country-reported data first), category `M.0.EL`
+(national total without land use, LULUCF), international aviation and shipping not included.
+
+The other gases are the Kyoto basket with IPCC AR6 GWP100 values, `KYOTOGHG (AR6GWP100)`, minus `CO2`. CO2 itself
+comes from the Global Carbon Project file, so that every gas basis uses the same CO2.
+
+```{r download}
+f <- fs_download("https://zenodo.org/records/22876287/files/Guetschow_et_al_2026-PRIMAP-hist_v2.8_final_22-Sep-2026.csv?download=1",
+                 "Guetschow_et_al_2026-PRIMAP-hist_v2.8_final_22-Sep-2026.csv", dir = cache, manifest = man,
+                 note = "PRIMAP-hist v2.8, doi:10.5281/zenodo.22876287, CC BY-NC-SA 4.0")
+raw <- readr::read_csv(f, na = "", show_col_types = FALSE, progress = FALSE,
+                       col_types = readr::cols(.default = "c"))
+names(raw)[1:7] <- c("source", "scenario", "provenance", "area", "entity", "unit", "category")
+sel <- raw |> filter(scenario == "HISTCR", category == "M.0.EL", entity %in% c("KYOTOGHG (AR6GWP100)", "CO2"))
+sel |> distinct(entity, unit)
+```
+
+## Tidy
+
+The former Netherlands Antilles (`ANT`) has one series in the source and Curaçao, Bonaire and Sint Maarten none; it
+is assigned to Curaçao, its most populous part (6.3 MtCO2e over 1990–2025).
+
+```{r tidy}
+long <- sel |>
+  select(area, entity, matches("^[0-9]{4}$")) |>
+  tidyr::pivot_longer(-c(area, entity), names_to = "year", values_to = "gg") |>
+  mutate(year = as.integer(year), gg = as.numeric(gg))
+og <- long |>
+  tidyr::pivot_wider(names_from = entity, values_from = gg) |>
+  transmute(iso3 = area, year, mtco2e = (`KYOTOGHG (AR6GWP100)` - CO2) / 1000) |>
+  filter(nchar(iso3) == 3, !is.na(mtco2e)) |>
+  mutate(iso3 = ifelse(iso3 == "ANT", "CUW", iso3)) |>
+  arrange(iso3, year)
+# the former Netherlands Antilles (ANT) has one series here and none for Curaçao, Bonaire or Sint Maarten;
+# it is assigned to Curaçao, its most populous part
+stopifnot(!any(duplicated(og[, c("iso3", "year")])))
+c(areas = n_distinct(og$iso3), first_year = min(og$year), last_year = max(og$year))
+```
+
+## Checks
+
+```{r checks}
+# world: the EARTH area of the source
+earth <- long |> filter(area == "EARTH") |> tidyr::pivot_wider(names_from = entity, values_from = gg) |>
+  transmute(year, earth = (`KYOTOGHG (AR6GWP100)` - CO2) / 1000)
+pop <- readr::read_csv(file.path(root, "inst", "extdata", "population.csv.gz"), na = "", show_col_types = FALSE)
+cmp <- og |> filter(iso3 %in% pop$iso3) |> group_by(year) |> summarise(countries = sum(mtco2e)) |>
+  inner_join(earth, by = "year") |> mutate(rel_difference = countries / earth - 1)
+cmp |> filter(year %in% c(1990, 2000, 2010, 2020, 2025))
+# three-letter codes that are not countries in the population file (groups)
+setdiff(unique(og$iso3), pop$iso3)
+# negative values (none expected for these gases)
+og |> filter(mtco2e < 0) |> count(iso3)
+```
+
+## Output
+
+```{r write}
+og <- og |> filter(year >= 1850)
+og$mtco2e <- round(og$mtco2e, 6)
+readr::write_csv(og, out, na = "")
+file.size(out)
+```
+
+## Chart
+
+```{r chart, fig.width = 7.1, fig.height = 4.2}
+cmp |> filter(year >= 1990) |>
+  ggplot(aes(year, countries / 1000)) +
+  geom_line(linewidth = 0.8) +
+  labs(title = "CH4, N2O and F-gases without land use (GtCO2e per year)", x = NULL,
+       y = "Emissions (GtCO2e per year)", caption = "PRIMAP-hist v2.8, HISTCR, AR6 GWP100; sum of countries.") +
+  fs_theme()
+```

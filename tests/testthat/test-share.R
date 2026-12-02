@@ -1,0 +1,146 @@
+test_that("the budget is the IPCC value less the 2020-2025 global net CO2", {
+  d <- toy_data()
+  b <- fs_budget(fs_options(warming = 1.5), d)
+  emitted <- (6 * (10000 + 2000 + 300 + 500) + sum(5000 + 100 * (2020:2025 - 2018)) + 6 * 1950) / 1000
+  expect_equal(b$budget_2020, 500)
+  expect_equal(b$emitted_2020_to_end, emitted)
+  expect_equal(b$remaining, 500 - emitted)
+  share <- 800 / (10000 + 5700 + 2000 + 800 + 1950)
+  expect_equal(b$bunker_share, share)
+  expect_equal(b$remaining_countries, (500 - emitted) * (1 - share))
+})
+
+test_that("a budget window splits the window total by person-years", {
+  d <- toy_data()
+  o <- fs_options(warming = 1.8, start = 2018, pop_end = 2050)
+  r <- fs_share(o, d)
+  expect_true(fs_check(r))
+  py <- c(AAA = 1100 * 33, BBB = sum(2000 + 10 * (2018:2050 - 2018)), CCC = 500 * 33)
+  expect_equal(r$share, as.numeric(py / sum(py)))
+  emitted <- c(AAA = 8 * 9900, BBB = sum(5000 + 100 * (0:7)) + 8 * 2000, CCC = 8 * 2000)
+  expect_equal(r$emitted, as.numeric(emitted))
+  world <- sum(emitted) + 1000 * fs_budget(o, d)$remaining_countries
+  expect_equal(attr(r, "world_total"), world)
+  expect_equal(r$remaining, r$share * world - r$emitted)
+  expect_equal(sum(r$remaining), 1000 * fs_budget(o, d)$remaining_countries)
+})
+
+test_that("territory population is counted with the country named in iso3_emissions", {
+  r <- fs_share(fs_options(single_year = 2025), toy_data())
+  expect_equal(r$iso3, c("AAA", "BBB", "CCC"))
+  expect_equal(r$share[1], 1100 / (1100 + 2070 + 500))
+})
+
+test_that("a single past year shares that year's emissions by population", {
+  d <- toy_data()
+  r <- fs_share(fs_options(single_year = 2020, gas = "gross_co2"), d)
+  expect_true(fs_check(r))
+  pop <- c(1100, 2020, 500)
+  e <- c(10000, 5200, 2000)
+  expect_equal(r$share, pop / sum(pop))
+  expect_equal(r$fair, pop / sum(pop) * sum(e))
+  expect_equal(sum(r$remaining), 0)
+  expect_equal(r$debt, -r$remaining)
+})
+
+test_that("a single future year gives the population share only", {
+  r <- fs_share(fs_options(single_year = 2035), toy_data())
+  pop <- c(1100, 2000 + 10 * 17, 500)
+  expect_equal(r$share, pop / sum(pop))
+  expect_true(all(is.na(r$fair)))
+})
+
+test_that("year-by-year debts add up to zero and match a direct calculation", {
+  d <- toy_data()
+  r <- fs_share(fs_options(gas = "net_ghg", start = 2018, end = 2025), d)
+  expect_true(fs_check(r))
+  expect_equal(sum(r$debt), 0, tolerance = 1e-9)
+  years <- 2018:2025
+  eA <- 10000 - 100 + 3000
+  eB <- 5000 + 100 * (years - 2018) + 2000
+  eC <- 2000 + 1000
+  popB <- 2000 + 10 * (years - 2018)
+  world <- eA + eB + eC
+  debtA <- sum(eA - world * 1100 / (1100 + popB + 500))
+  expect_equal(r$debt[r$iso3 == "AAA"], debtA)
+  expect_equal(sum(r$remaining), 0)
+})
+
+test_that("gas bases add the right parts", {
+  d <- toy_data()
+  g <- function(gas) fs_share(fs_options(gas = gas, start = 2025, end = 2025), d)$emitted
+  expect_equal(g("gross_co2"), c(10000, 5700, 2000))
+  expect_equal(g("net_co2"), c(9900, 7700, 2000))
+  expect_equal(g("gross_ghg"), c(13000, 5700, 3000))
+  expect_equal(g("net_ghg"), c(12900, 7700, 3000))
+})
+
+test_that("overshoot adds the WGIII net-negative amount before the peak and as a removal", {
+  d <- toy_data()
+  o <- fs_options(warming = 1.5, budget = "overshoot", overshoot_category = "C2", start = 2018)
+  r <- fs_share(o, d)
+  b <- fs_budget(o, d)
+  expect_equal(b$overshoot, 360)
+  expect_equal(r$removal, r$share * 1000 * 360 * (1 - b$bunker_share))
+  expect_equal(r$fair_peak, r$fair + r$removal)
+  within <- fs_share(fs_options(warming = 1.5, start = 2018), d)
+  expect_equal(r$remaining, within$remaining)
+})
+
+test_that("a past window splits the window's emissions by the window's person-years", {
+  d <- toy_data()
+  r <- fs_share(fs_options(gas = "gross_co2", start = 2020, end = 2023, pop_end = 2060), d)
+  years <- 2020:2023
+  py <- c(AAA = 1100 * 4, BBB = sum(2000 + 10 * (years - 2018)), CCC = 500 * 4)
+  e <- c(AAA = 4 * 10000, BBB = sum(5000 + 100 * (years - 2018)), CCC = 4 * 2000)
+  expect_equal(r$share, as.numeric(py / sum(py)))
+  expect_equal(r$fair, as.numeric(py / sum(py)) * sum(e))
+  expect_equal(r$emitted, as.numeric(e))
+  expect_true(all(is.na(r$years_left)))
+})
+
+test_that("emissions of a territory go to the country that holds its population", {
+  d <- toy_data()
+  d$other_gases <- rbind(d$other_gases, data.frame(iso3 = "AAT", year = 2018:2025, mtco2e = 50))
+  r <- fs_share(fs_options(gas = "gross_ghg", start = 2025, end = 2025), d)
+  expect_equal(r$emitted[r$iso3 == "AAA"], 10000 + 3000 + 50)
+})
+
+test_that("years after the end of the data are refused, not counted as zero", {
+  d <- toy_data()
+  expect_error(fs_share(fs_options(gas = "gross_co2", start = 2020, end = 2028, data_end = 2030), d), "data end")
+  expect_error(fs_share(fs_options(single_year = 2028, data_end = 2030), d), "data end")
+})
+
+test_that("fs_run records the options of each run", {
+  d <- toy_data()
+  res <- fs_run(list(fs_options(warming = 1.7, start = 2018), fs_options(gas = "net_ghg", start = 2020, end = 2025),
+                     fs_options(single_year = 2030)), d)
+  k <- unique(res[, c("gas", "warming", "likelihood_pct", "start", "end", "pop_end", "budget")])
+  expect_equal(nrow(k), 3)
+  expect_equal(k$warming, c(1.7, NA, NA))
+  expect_equal(k$likelihood_pct, c(50, NA, NA))
+  expect_equal(k$end, c("budget", "2025", "2030"))
+  expect_equal(k$budget, c("within", NA, NA))
+})
+
+test_that("options are checked", {
+  expect_error(fs_options(start = 1995.5), "whole year")
+  expect_error(fs_options(end = "Budget"), "budget")
+  expect_error(fs_options(end = NA), "whole year")
+  expect_error(fs_options(gas = "gross_co2"), "only net_co2")
+  expect_error(fs_options(warming = 1.55), "warming")
+  expect_error(fs_options(start = 1980), "start")
+  expect_error(fs_options(end = 2030), "end")
+  expect_equal(fs_options()$likelihood, 50)
+})
+
+test_that("the translation table interpolates between the IPCC columns", {
+  tr <- fs_translate(toy_data()$rcb)
+  diag <- tr[tr$ref_warming == tr$warming, ]
+  expect_equal(diag$likelihood_pct, rep(50, 6))
+  x <- tr[tr$ref_warming == 1.5 & tr$warming == 1.6, ]
+  expect_equal(x$likelihood_pct, 67 + (550 - 500) / (550 - 400) * 16)
+  expect_equal(tr$label[tr$ref_warming == 1.5 & tr$warming == 2.0], "above 83 %")
+  expect_equal(tr$label[tr$ref_warming == 2.0 & tr$warming == 1.5], "below 17 %")
+})
