@@ -80,15 +80,32 @@ missing
 
 ## Territories counted in another country's emissions
 
-The Global Carbon Project fossil CO2 dataset (2026v11, methodology note, section 2.4) states that Western
-Sahara's emissions are included in Morocco's, Monaco's in France's and the Holy See's in Italy's. Their population
-is therefore counted with those countries: the column `iso3_emissions` names the country whose emissions include
-them.
+The column `iso3_emissions` names, for each year, the country whose emission series includes the area; the
+area's population is counted with that country in that year.
+
+- All years: the Global Carbon Project fossil CO2 dataset (2026v11, methodology note, section 2.4) includes
+  Western Sahara's emissions in Morocco's, Monaco's in France's and the Holy See's in Italy's.
+- From 1990, when the series of the USA, the United Kingdom and France follow their national inventories
+  (methodology note, sections 2.1, 2.2.10 and 2.2.18): the US inventory covers Puerto Rico, Guam, the US Virgin
+  Islands, American Samoa and the Northern Mariana Islands; the UK series (the `GBK` reporting) covers Jersey,
+  Guernsey and the Isle of Man; France's (Kyoto Protocol boundary) covers the EU overseas departments and
+  Saint-Martin. None of these has a fossil CO2 series of its own from 1990 (the departments' own series are dropped
+  from 1990, see `co2_fossil.qmd`).
+- Before 2000: Kosovo, whose own fossil CO2 series starts in 2000, with Serbia.
+
+Country names are those of UN World Population Prospects 2024, except that `TWN` is named Taiwan.
 
 ```{r territories}
 merge_into <- c(ESH = "MAR", MCO = "FRA", VAT = "ITA")
+from_1990 <- c(PRI = "USA", GUM = "USA", VIR = "USA", ASM = "USA", MNP = "USA", JEY = "GBR", GGY = "GBR",
+               IMN = "GBR", GLP = "FRA", MTQ = "FRA", REU = "FRA", GUF = "FRA", MYT = "FRA", MAF = "FRA")
 pop$iso3_emissions <- ifelse(pop$iso3 %in% names(merge_into), merge_into[pop$iso3], pop$iso3)
-pop |> filter(iso3 != iso3_emissions, year == 2025) |> select(iso3, country, iso3_emissions, pop_thousand)
+pop$iso3_emissions <- ifelse(pop$iso3 %in% names(from_1990) & pop$year >= 1990, from_1990[pop$iso3],
+                             pop$iso3_emissions)
+pop$iso3_emissions <- ifelse(pop$iso3 == "XKX" & pop$year < 2000, "SRB", pop$iso3_emissions)
+pop$country[pop$iso3 == "TWN"] <- "Taiwan"
+pop |> filter(iso3 != iso3_emissions, year %in% c(1995, 2025)) |>
+  select(iso3, country, year, iso3_emissions, pop_thousand)
 ```
 
 ## Checks

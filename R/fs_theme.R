@@ -7,7 +7,8 @@
 fs_theme <- function(base_size = 13) {
   ggplot2::theme_classic(base_size = base_size) +
     ggplot2::theme(legend.position = "bottom", plot.title = ggplot2::element_text(size = base_size),
-                   plot.caption = ggplot2::element_text(size = base_size - 4, hjust = 0),
+                   plot.title.position = "plot", plot.caption.position = "plot",
+                   plot.caption = ggplot2::element_text(size = base_size - 2, hjust = 0),
                    axis.line = ggplot2::element_line(linewidth = 0.4))
 }
 

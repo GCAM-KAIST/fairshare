@@ -1,12 +1,20 @@
 # fairshare
 
-National fair shares of the IPCC remaining carbon budget, for every country, from public data.
+National allocations of the remaining carbon budget, for every country, from public data.
 
-One rule, equal cumulative per capita shares of the IPCC AR6 remaining carbon budget at 50 % likelihood, with
-windows from 1850; modifiers (so far capability) adjust it.
+One rule, equal cumulative per capita shares of the remaining carbon budget at 50 % likelihood, with windows from
+1850; modifiers (so far capability) adjust it. "Fair share" is the name of the allocation under this stated rule;
+the results are arithmetic consequences of the rule and the options, and the yearly paths are illustrations, not
+proposed national pathways.
 
-Before 1992 the fossil CO2 source splits former states (USSR, Yugoslavia, Czechoslovakia and others) into today's
-countries by their shares in the first year after the split, and calls USSR values before 1985 tentative.
+## Setup
+
+R 4.4 with the packages `pkgload`, `dplyr`, `readr`, `readxl`, `tidyr`, `digest`, `ggplot2`, `knitr` and
+`testthat`, and the Quarto CLI (https://quarto.org) for the notebooks and the report:
+
+```r
+install.packages(c("pkgload", "dplyr", "readr", "readxl", "tidyr", "digest", "ggplot2", "knitr", "testthat"))
+```
 
 ## Use
 
@@ -14,74 +22,96 @@ countries by their shares in the first year after the split, and calls USSR valu
 pkgload::load_all()          # from the repository folder
 d <- fs_data()
 
-fs_share(fs_options(), d)                                   # net CO2 (inventory land use), 1.5 °C, from 1990
-fs_share(fs_options(warming = 2.0, budget = "overshoot"), d) # overshoot and return by 2100
+fs_share(fs_options(), d)                                   # net CO2 (inventory land use), 1.5 °C, IGCC 2025, from 1990
+fs_share(fs_options(budget_source = "ar6"), d)              # IPCC AR6 budget instead
+fs_share(fs_options(budget = "overshoot", budget_source = "ar6"), d)  # AR6 WGIII C2 overshoot, 1.5 °C
 fs_share(fs_options(gas = "net_ghg", end = 2025), d)         # past window 1990-2025 only
 fs_share(fs_options(single_year = 2035), d)                  # population shares of one year
 fs_share(fs_options(modifiers = "capability"), d)           # capability modifier (Pelz et al. 2025)
-fs_translate(d$rcb)                                          # likelihood translation table
-fs_targets(fs_share(fs_options(), d))                       # five-yearly targets
+fs_translate(d$igcc)                                         # likelihood translation table
+fs_targets(fs_share(fs_options(), d))                       # yearly paths (2026 and every fifth year)
 res <- fs_run(data = d)                                      # every country, default option grid
+testthat::test_local()                                       # tests
 ```
+
+The report: `quarto render reports/fair_shares.qmd` (set `QUARTO_R` to `Rscript.exe` of R 4.4 if needed). It also
+writes `reports/fair_shares.csv.gz` (every country for the default option grid of `fs_run()`) and
+`reports/fair_share_targets.csv.gz` (the paths for every warming level with the default options).
 
 ## Options (`fs_options()`)
 
 | Option | Values | Default |
 |---|---|---|
 | `rule` | `equal_per_capita`: equal cumulative per capita, the only rule | `equal_per_capita` |
-| `modifiers` | adjustments of the rule: `capability` | none |
+| `modifiers` | adjustments of the rule: `capability` (windows from 1990) | none |
 | `gas` | `net_co2`, `gross_co2`, `net_ghg`, `gross_ghg` | `net_co2` |
-| `warming` | 1.5, 1.6, …, 2.0 (°C above 1850–1900; likelihood fixed at 50 %) | 1.5 |
+| `warming` | 1.5, 1.6, …, 2.0 (°C of human-induced warming above 1850–1900; likelihood fixed at 50 %) | 1.5 |
+| `budget_source` | `igcc2025` (Indicators of Global Climate Change 2025, Table 8, from 2026) or `ar6` (IPCC AR6 WGI Table 5.8, from 2020, less 2020–2025 emissions) | `igcc2025` |
 | `start` | first year of the window, 1850 or later | 1990 |
-| `end` | `"budget"` (the past plus the remaining IPCC budget) or a past year | `"budget"` |
+| `end` | `"budget"` (the past plus the remaining budget) or a past year | `"budget"` |
 | `pop_end` | last year of the population weights for a budget window | 2050 |
 | `single_year` | one year: that year's population shares | — |
-| `budget` | `within` (never exceeded) or `overshoot` (exceeded, back by 2100) | `within` |
-| `overshoot_category` | `C2` or `C1` (IPCC AR6 WGIII category setting the overshoot amount) | `C2` |
-| `landuse` | `inventory` (national inventories, windows from 1990; budget 170 GtCO2 lower) or `bookkeeping` (the models behind the IPCC budgets; needed for net-basis windows before 1990) | `inventory` |
-| `capability_fn` | capability weight F of GDP per person y: `inv_sqrt` (1/√y), `inv` (1/y), `inv_asinh` (1/asinh(y)) | `inv_sqrt` (to be decided) |
-| `gdp_basis` | capability GDP: `mer` (market exchange rates) or `ppp` | `mer` (to be decided) |
+| `budget` | `within` (never exceeded) or `overshoot` (IPCC AR6 WGIII category C2: peak to net zero, then down to the 2100 amount; `ar6` at 1.5 °C only) | `within` |
+| `overshoot_category` | `C2` | `C2` |
+| `landuse` | `inventory` (national inventories, windows from 1990; the budget is lowered by the land-use gap) or `bookkeeping` (the models behind the budget estimates; needed for net-basis windows before 1990) | `inventory` |
+| `landuse_gap_end` | year in which the gap between bookkeeping and inventory land-use CO2 reaches zero: `"auto"` (2060 at 1.5 °C to 2080 at 2.0 °C) or a year | `"auto"` |
+| `capability_fn` | capability weight F of GDP per person y (US$ per person): `inv_sqrt` (1/√y), `inv` (1/y), `inv_asinh` (1/asinh(y)) | `inv_sqrt` |
+| `gdp_basis` | capability GDP: `mer` (market exchange rates) or `ppp` | `mer` |
 | `gdp_years` | capability GDP per person: total GDP / total population over these years | 1990–2019 |
 
-Only `net_co2` has an IPCC budget; the other gas bases take past windows and single past years.
+Only `net_co2` has a remaining carbon budget; the other gas bases take past windows and single past years.
 
 ## Method
 
 - Share = the country's person-years in the window / the world's. With the capability modifier (Pelz et al. 2025,
   https://doi.org/10.1088/1748-9326/ada45f, supplement eq. 2) each country's person-years are weighted by F(its GDP
-  per person); countries without GDP data get the world average.
-- Fair = share × (the countries' emissions from `start` to 2025 + the remaining budget for countries).
-- Remaining = fair − the country's emissions from `start` to 2025. Negative: more than its share already emitted.
-- Debt = Σ over past years of (country emissions − global emissions × population share that year).
-- Budget: IPCC AR6 WGI Table 5.8 from 1 January 2020, less the global net CO2 of 2020–2025; international aviation
-  and shipping keep their 2025 share.
-- Inventory land use: the IPCC gives the budget comparable with national inventories as 170 GtCO2 lower (AR6
-  WGIII Chapter 7, Cross-Chapter Box 6); land use from 2020 is then counted on the inventory basis.
-- Five-yearly targets (`fs_targets()`):
-  - remaining fair share R > 0: emissions decline exponentially from their 2025 level,
-    E(t) = E2025 × exp(−k (t − 2025)), with k = E2025 / R, so that emissions from 2026 on add up to R;
-  - R ≤ 0 (debt): emissions move exponentially from the 2025 level to a constant floor L, 99 % of the way by 2030,
-    E(t) = L + (E2025 − L) × exp(−k (t − 2025)); L is set so that emissions from 2026 to 2100 add up to R, so the debt
-    (including what is still emitted on the way down) is paid in equal yearly amounts over 2030–2100. L is negative:
-    net removals or bought allowances;
-  - R > 0 with 2025 emissions at or below zero: no target.
-- Overshoot: the peak is higher by the IPCC AR6 WGIII net-negative CO2 after net zero (C2: 360 GtCO2, C1: 220 GtCO2),
-  less the bunkers' share; each country gets its share of it before the peak and removes it again by 2100.
-- Coverage: 219 countries. Western Sahara, Monaco and the Holy See are counted with Morocco, France and Italy, as in
-  the fossil CO2 source. Fifteen territories with no emission series of their own (Puerto Rico, Guam, the US Virgin
-  Islands, Jersey, Guernsey, the Isle of Man and others, 4 million people in 2025) are left out; the source does not say which
-  country's series holds their emissions.
+  per person).
+- Allocation (`fair`) = share × (the countries' emissions from `start` to 2025 + the remaining budget for countries).
+- Remaining (`remaining`) = allocation − the country's emissions from `start` to 2025. Negative: the country's
+  emissions from `start` to 2025 exceed its allocation.
+- Debt (`debt`) = the country's emissions from `start` to 2025 − share × the countries' emissions over those years,
+  so that remaining = share × the remaining budget for countries − debt. Positive: emissions above the country's
+  share of past emissions.
+- Budget: IGCC 2025 (Forster et al. 2026, https://doi.org/10.5194/essd-18-3889-2026, Table 8) at 50 %, from
+  1 January 2026; or IPCC AR6 WGI Table 5.8 from 2020 less the global net CO2 of 2020–2025 (bookkeeping land use).
+  International aviation and shipping keep their 2025 share of global fossil CO2. The likelihoods cover the TCRE
+  uncertainty only.
+- Inventory land use: the budget is lowered by the gap between bookkeeping and inventory land-use CO2, kept at its
+  2025 level for 2026 and falling linearly to zero in `landuse_gap_end` (Gidden et al. 2023,
+  https://doi.org/10.1038/s41586-023-06724-y). At 1.5 °C with IGCC 2025 this leaves a negative budget.
+- Yearly paths (`fs_targets()`), which add up exactly to the remaining allocation R from 2026:
+  - `decline` (R at least the emissions of the transition below): E(t) = E2025 × exp(−r (t − 2025)) with
+    r = ln(1 + E2025 / R); part of R falls after 2100 (`after_last_pct`);
+  - `floor` (all other countries): emissions move exponentially from E2025 to a constant level L, reached in 2030
+    and held to 2100, with L set so that the emissions of 2026–2100 add up to R. L < 0: net removals or acquired
+    allowances; L > 0 (net CO2 at or below zero in 2025): the yearly emissions the allocation allows.
+  The paths add up to the budget only if negative values are net removals within the country; they are not caps for
+  model runs with trading.
+- Overshoot (IPCC AR6, 1.5 °C): the AR6 WGIII category C2 medians from 2020, 720 GtCO2 to net zero (peak) and
+  400 GtCO2 to 2100 (end); each country gets its share of the 320 GtCO2 between them before the peak and removes it
+  by 2100.
+- Coverage: 214 countries and areas in the default window. Western Sahara, Monaco and the Holy See are counted with
+  Morocco, France and Italy; from 1990 the US territories, Jersey, Guernsey and the Isle of Man, and the French
+  overseas departments and Saint-Martin with the USA, the United Kingdom and France, whose emission series follow
+  national inventories that include them (fossil CO2 methodology note, sections 2.1, 2.2.10 and 2.2.18); Kosovo
+  before 2000 with Serbia. Areas with no emission series of their own and not in these lists are left out.
+- Data notes: before 1992 the fossil CO2 source splits former states (USSR, Yugoslavia, Czechoslovakia and others)
+  into today's countries and calls USSR values before 1985 tentative. National-inventory land use is gap-filled by
+  the LULUCF Data Hub; `landuse_flag` marks the eight countries whose forest sinks its read-me classes as implausible,
+  and Botswana. Covered areas without an inventory series (among them Taiwan, Hong Kong, Macao and Kosovo) count zero
+  land use. Country names follow UN World Population Prospects 2024, except Taiwan.
 
 ## Output columns (`fs_share()`)
 
 `iso3`, `country`, `share`, `fair`, `emitted`, `remaining`, `remaining_t_per_capita` (2025 population),
-`years_left` (remaining / 2025 emissions; budget windows only), `emitted_last` (2025 emissions), `population`
-(2025, thousand persons), `debt`; with overshoot also `removal` and `fair_peak`; with the capability modifier also
-`gdp_per_capita` and `capability_weight`. Emissions in MtCO2 (MtCO2e for the GHG bases).
+`years_left` (remaining / 2025 emissions; budget windows with remaining > 0 and positive 2025 emissions),
+`emitted_last` (2025 emissions), `population` (2025, thousand persons), `debt`, `landuse_flag`; with overshoot also
+`removal` and `fair_peak`; with the capability modifier also `gdp_per_capita` and `capability_weight`. Emissions in
+MtCO2 (MtCO2e for the GHG bases).
 
 `fs_targets()`: `iso3`, `country`, `year`, `target` (MtCO2 per year), `change_pct` (against 2025),
-`rate_pct_per_year`, `floor` (MtCO2 per year) and `floor_t_per_capita` (debt countries), `status` (`decline`, `debt`,
-`no positive emissions`), `to_buy` (MtCO2), `after_last_pct`.
+`rate_pct_per_year` (`decline`: yearly decline), `floor` (L, MtCO2 per year) and `floor_t_per_capita`, `status`
+(`decline`, `floor`), `deficit` (MtCO2: minus the sum of the negative yearly values to 2100), `after_last_pct`.
 
 ## Data
 
@@ -90,18 +120,20 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 | Fossil and industry CO2, 1750–2025 | Global Carbon Project fossil CO2 dataset 2026v11, https://doi.org/10.5281/zenodo.23667912 | CC BY 4.0 |
 | Land-use CO2, 1850–2025 | Global Carbon Budget 2026, https://doi.org/10.18160/GCP-2026 | CC BY 4.0 |
 | Land-use CO2, national inventories, 1990–2025 | LULUCF Data Hub v4.1.0, https://doi.org/10.5281/zenodo.23559424 | CC BY 4.0 |
-| CH4, N2O, F-gases, 1850–2025 | PRIMAP-hist v2.8, https://doi.org/10.5281/zenodo.22876287 | CC BY-NC-SA 4.0 |
-| Population, 1950–2100 | UN World Population Prospects 2024, medium variant | CC BY 3.0 IGO |
-| Population, 1850–1949 | Gapminder population v8 (today's borders), scaled to WPP in 1950 | CC BY 4.0 |
-| GDP per person, 1990–2024 | World Bank WDI (`NY.GDP.PCAP.KD`, `NY.GDP.PCAP.PP.KD`); gaps from the Maddison Project Database 2023 (https://doi.org/10.34894/INZBF2) by a log-log fit | CC BY 4.0 |
-| Remaining carbon budgets | IPCC AR6 WGI Table 5.8, https://doi.org/10.1017/9781009157896.007 | IPCC |
-| Overshoot amounts | IPCC AR6 WGIII SPM Table SPM.2 | IPCC |
+| CH4, N2O, F-gases, 1850–2025 | PRIMAP-hist v2.8 (unrounded file), https://doi.org/10.5281/zenodo.22876287 | CC BY-NC-SA 4.0 |
+| Population, 1950–2100 | UN World Population Prospects 2024, medium variant, https://population.un.org/wpp/ | CC BY 3.0 IGO |
+| Population, 1850–1949 | Gapminder population v8 (today's borders), https://gapm.io/dpop, scaled to WPP in 1950 | CC BY 4.0 |
+| GDP per person, 1990–2024 | World Bank WDI (`NY.GDP.PCAP.KD`, `NY.GDP.PCAP.PP.KD`), https://data.worldbank.org/; gaps from the Maddison Project Database 2023 (https://doi.org/10.34894/INZBF2) by a log-log fit | CC BY 4.0 |
+| Remaining carbon budgets (default) | Indicators of Global Climate Change 2025, Forster et al. 2026, Table 8, https://doi.org/10.5194/essd-18-3889-2026 | CC BY 4.0 |
+| Remaining carbon budgets (comparison) | IPCC AR6 WGI Table 5.8, https://doi.org/10.1017/9781009157896.007 | IPCC |
+| Overshoot amounts | IPCC AR6 WGIII SPM Table SPM.2, https://doi.org/10.1017/9781009157926.001 | IPCC |
 
-Processed tables are in `inst/extdata` (see `inst/extdata/SOURCES.md`); each keeps its source's license. They are
-rebuilt by rendering the Quarto notebooks in `data-raw/` (downloads are cached in `data-raw/cache` and listed with
-sha256 in `data-raw/manifest.csv`). The results report is `reports/fair_shares.qmd`, with every country in
-`reports/fair_shares.csv.gz` and the five-yearly targets in `reports/fair_share_targets.csv.gz`.
+Processed tables are in `inst/extdata` (see `inst/extdata/SOURCES.md`); each keeps its source's license, and the
+results on the GHG bases carry PRIMAP-hist's CC BY-NC-SA 4.0. They are rebuilt by rendering the Quarto notebooks in
+`data-raw/` (downloads, about 300 MB, are cached in `data-raw/cache` and listed with sha256 in
+`data-raw/manifest.csv`).
 
 ## License
 
-Code: ECL-2.0, KAIST IAM Group (see `LICENSE`). Data files: the licenses of their sources, as listed above.
+Code: ECL-2.0, KAIST IAM Group (see `LICENSE`). Data files and results: the licenses of their sources, as listed
+above.

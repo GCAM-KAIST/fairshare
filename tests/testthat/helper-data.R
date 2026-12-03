@@ -38,6 +38,7 @@ toy_data <- function() {
   )
   list(population = pop, co2_fossil = fossil, co2_landuse = landuse, co2_landuse_inventory = landuse_inventory,
        other_gases = other, gdp = gdp,
+       igcc = utils::read.csv(system.file("extdata", "igcc2025_table_8.csv", package = "fairshare")),
        rcb = utils::read.csv(system.file("extdata", "ipcc_ar6_wg1_table_5_8.csv", package = "fairshare")),
        wg3 = utils::read.csv(system.file("extdata", "ipcc_ar6_wg3_table_spm2.csv", package = "fairshare")))
 }

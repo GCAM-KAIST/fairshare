@@ -25,10 +25,10 @@ The LULUCF Data Hub v4.1.0 (2026-11-10, https://doi.org/10.5281/zenodo.23559424,
 inventory (NGHGI) land-use CO2 for 1990–2025, gap-filled where a country has not reported. Category `LULUCF`, gas
 `CO2`, MtCO2 per year. `WRD` is the world; `EU27` is dropped.
 
-National inventories count more of the land sink as human-caused than the bookkeeping models behind the IPCC
-budgets. The IPCC (AR6 WGIII Chapter 7, Cross-Chapter Box 6) gives the inventory-comparable remaining budget as
-170 GtCO2 lower than the models' budget for pathways in line with 1.5 °C and well below 2 °C; `fs_budget()` uses
-that.
+National inventories count more of the land sink as human-caused than the bookkeeping models behind the
+remaining carbon budgets. `fs_budget()` lowers the budget by the gap between the two world series: the 2025 gap is
+kept for 2026 and falls linearly to zero in the year given by `landuse_gap_end` (Gidden et al. 2023,
+https://doi.org/10.1038/s41586-023-06724-y).
 
 ```{r download}
 f <- fs_download("https://zenodo.org/records/23559424/files/timeseries_NGHGI_gap-filled_4.1.0.csv?download=1",
@@ -64,6 +64,24 @@ tr <- readr::read_csv(tf, na = "", show_col_types = FALSE, progress = FALSE) |>
             source = "GCB translated to the inventory definition")
 tr |> group_by(iso3) |> summarise(mean_2016_2025 = mean(mtco2[year >= 2016]))
 inv <- bind_rows(inv, tr) |> arrange(iso3, year)
+```
+
+## Flags
+
+The column `landuse_flag` marks series to read with care; the values are used as they are.
+
+- The Data Hub's read-me (Table 5) lists eight countries whose reported forest sinks it classes as implausible
+  (implied net removal stronger than 10 tCO2 per hectare per year over more than 1 Mha; Grassi et al. 2022).
+- Botswana's series: a source of about 150 MtCO2 a year carried back from 2002 to 1990, values between 14 and
+  168 MtCO2 in 2003–2012 and a sink of 51–74 MtCO2 a year from 2015; the bookkeeping models give 0–4 MtCO2 a year.
+
+```{r flags}
+hub_flag <- c("GNB", "MDG", "MLI", "MYS", "NAM", "NER", "SLB", "URY")
+inv$landuse_flag <- NA_character_
+inv$landuse_flag[inv$iso3 %in% hub_flag] <- "Forest sink classed as implausible in the LULUCF Data Hub v4.1.0 read-me"
+inv$landuse_flag[inv$iso3 == "BWA"] <- "Source of about 150 MtCO2 a year carried back to 1990; sink from 2015"
+inv |> filter(year %in% c(1990, 2000, 2010, 2015, 2025), !is.na(landuse_flag)) |>
+  select(iso3, year, mtco2) |> tidyr::pivot_wider(names_from = year, values_from = mtco2)
 ```
 
 ## Checks

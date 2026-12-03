@@ -1,10 +1,15 @@
 Package: fairshare
-Title: National Fair Shares of an IPCC Cumulative Emissions Budget
+Title: National Allocations of the Remaining Carbon Budget
 Version: 0.1.0
 Authors@R: person("KAIST IAM Group", role = c("aut", "cph"))
-Description: Computes national emission allocations ("fair shares") for nearly
-    every country from public data. Version 1 implements equal per capita
-    shares of the IPCC AR6 remaining carbon budget at 50 % likelihood.
+Description: Computes national allocations of the remaining carbon budget
+    ("fair shares") for nearly every country from public data: equal
+    cumulative per capita shares, with modifiers, of the Indicators of Global
+    Climate Change 2025 or IPCC AR6 budget at 50 % likelihood, and yearly
+    paths that spend them. The code is under the license in LICENSE; the
+    data files in inst/extdata keep the licenses of their sources (see
+    inst/extdata/SOURCES.md), and results on the greenhouse gas bases carry
+    the CC BY-NC-SA 4.0 license of PRIMAP-hist.
 License: file LICENSE
 Encoding: UTF-8
 Depends: R (>= 4.1)

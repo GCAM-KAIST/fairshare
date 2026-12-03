@@ -1,6 +1,6 @@
 ---
-title: "Fair shares: equal cumulative per capita, IPCC remaining carbon budget"
-subtitle: "Every country; national-inventory land use by default"
+title: "Equal cumulative per capita allocation of the remaining carbon budget"
+subtitle: "Every country; IGCC 2025 budget, with IPCC AR6 for comparison; national-inventory land use by default"
 format:
   html:
     embed-resources: true
@@ -16,291 +16,461 @@ pkgload::load_all(root, quiet = TRUE)
 library(dplyr)
 library(ggplot2)
 d <- fs_data(file.path(root, "inst", "extdata"))
-gt <- function(x) round(x / 1000, 2)
 # Mt and thousand persons to tonnes per person
 pc <- function(mt, pop_thousand) mt / pop_thousand * 1000
-dot_colours <- fs_colours()[c(1, 7, 2, 3, 6)]
-```
-
-## Method
-
-- **Rule:** equal cumulative per capita, the only rule; modifiers (so far capability) adjust it. Each country's
-  share is its person-years in the window divided by the world's
-  (Fanning & Hickel 2023, https://doi.org/10.1038/s41893-023-01130-8).
-- **Budget:** IPCC AR6 WGI Table 5.8, 50 % likelihood, net CO2 from 1 January 2020, less the global net CO2 of
-  2020–2025; international aviation and shipping keep their 2025 share.
-- **Remaining fair share** = share × (the countries' emissions from the window start to 2025 + the remaining
-  budget) − the country's own emissions over the same years. A negative value means the country has already emitted
-  more than its share.
-- **Debt**, year by year (Neumayer 2000, https://doi.org/10.1016/S0921-8009(00)00135-X; Matthews 2016,
-  https://doi.org/10.1038/nclimate2774): the sum over past years of the country's emissions minus the year's
-  global emissions times its population share in that year. Positive = more than the equal share.
-- **Default options:** net CO2 with national-inventory land use (budget 170 GtCO2 lower, IPCC AR6 WGIII
-  Cross-Chapter Box 6), 1.5 °C, window from 1990, population weights 1990–2050, budget not exceeded.
-- **Country comparisons** are per person (tonnes of CO2 per person, 2025 population) or in percent.
-
-## Default results
-
-```{r default}
+# captions wrapped so that nothing is cut off
+labs <- function(..., caption = NULL) {
+  if (!is.null(caption)) {
+    caption <- paste(unlist(lapply(strsplit(caption, "\n", fixed = TRUE)[[1]], strwrap, width = 110)), collapse = "\n")
+  }
+  ggplot2::labs(..., caption = caption)
+}
+opt_text <- function(o) {
+  paste0("Net CO2; ", o$landuse, " land use; window from ", o$start, "; population weights to ", o$pop_end, "; ",
+         sprintf("%.1f", o$warming), " °C at 50 % (", if (o$budget_source == "igcc2025") "IGCC 2025" else "IPCC AR6",
+         ").")
+}
 o <- fs_options()
 r <- fs_share(o, d)
 fs_check(r)
 b <- attr(r, "budget")
 cov <- attr(r, "coverage")
-# the 10 largest emitters of net CO2 in 2025, and Korea
-sel <- unique(c(head(r$iso3[order(-r$emitted_last)], 10), "KOR"))
+top12 <- head(r$iso3[order(-r$emitted_last)], 12)
+sel <- unique(c(top12, "KOR"))
+cap_sel <- if ("KOR" %in% top12) "The 12 largest emitters of net CO2 in 2025." else
+  "The 12 largest emitters of net CO2 in 2025, and the Republic of Korea."
 big25 <- head(r$iso3[order(-r$population)], 25)
-million <- r$iso3[r$population >= 1000]
-cap_sel <- "The 10 largest emitters of net CO2 in 2025, and Korea."
+million <- r$iso3[!is.na(r$population) & r$population >= 1000]
+sign_lab <- function(x) factor(ifelse(x >= 0, "≥ 0", "< 0"), levels = c("≥ 0", "< 0"))
+sign_cols <- c("≥ 0" = "#0072B2", "< 0" = "#56B4E9")
+bk15 <- fs_budget(fs_options(landuse = "bookkeeping"), d)
+ar15 <- fs_budget(fs_options(budget_source = "ar6"), d)
+ar15b <- fs_budget(fs_options(budget_source = "ar6", landuse = "bookkeeping"), d)
+e25 <- sum(r$emitted_last, na.rm = TRUE) / 1000
+nm <- function(ids) paste(r$country[match(ids, r$iso3)], collapse = "; ")
+gap25 <- (d$co2_landuse$mtco2[d$co2_landuse$iso3 == "WLD" & d$co2_landuse$year == 2025] -
+  d$co2_landuse_inventory$mtco2[d$co2_landuse_inventory$iso3 == "WLD" & d$co2_landuse_inventory$year == 2025]) / 1000
+gap_case <- bind_rows(lapply(seq(1.5, 2.0, 0.1), function(w) {
+  y0 <- fs_options(warming = w)$landuse_gap_end
+  bind_rows(lapply(c(-10, 0, 10), function(s) {
+    tibble(warming = w, shift = s, remaining = fs_budget(fs_options(warming = w, landuse_gap_end = y0 + s), d)$remaining)
+  }))
+}))
+rng <- gap_case |> group_by(warming) |>
+  summarise(central = remaining[shift == 0], early = remaining[shift == -10], late = remaining[shift == 10])
 ```
 
-Remaining IPCC budget after 2025: `r round(b$remaining)` GtCO2, of which `r round(b$remaining_countries)` GtCO2
-for countries. Countries covered: `r cov$countries`. Not covered: emission entities without population
-`r paste(cov$no_population, collapse = ", ")`; population without a separate emission series
-`r paste(cov$no_emissions, collapse = ", ")`.
+"Fair share" in the name of the package is the name of the allocation computed under one stated rule. The values
+below are arithmetic results of that rule and of the options listed; they do not assess what any country should
+do.
 
-```{r chart-remaining, fig.width = 7.1, fig.height = 7.5}
-rm1 <- r |> filter(iso3 %in% million)
-top <- bind_rows(rm1 |> arrange(desc(remaining_t_per_capita)) |> head(15),
-                 rm1 |> arrange(remaining_t_per_capita) |> head(15)) |>
+## Method
+
+- **Rule:** equal cumulative per capita, the only rule; modifiers (so far capability) adjust it. Each country's
+  share is its person-years in the window divided by the world's (Fanning & Hickel 2023,
+  https://doi.org/10.1038/s41893-023-01130-8).
+- **Allocation** = share × (the countries' emissions from the window start to 2025 + the remaining budget for
+  countries). **Remaining allocation** = allocation − the country's own emissions over the same years; negative when
+  the country's emissions from the window start to 2025 exceed its allocation under this rule.
+- **Debt** = the country's emissions from the window start to 2025 − share × the countries' emissions over the same
+  years. Then remaining allocation = share × remaining budget for countries − debt for every country. Positive debt:
+  emissions above the country's share of the past emissions.
+- **Budget:** Indicators of Global Climate Change 2025 (IGCC 2025; Forster et al. 2026,
+  https://doi.org/10.5194/essd-18-3889-2026, Table 8), 50 % likelihood, net CO2 from 1 January 2026. IGCC is an
+  annual update by AR6 authors with the AR6 methods, not an IPCC assessment. For comparison: IPCC AR6 WGI Table 5.8
+  (https://doi.org/10.1017/9781009157896.007) from 1 January 2020, less the global net CO2 of 2020–2025.
+  International aviation and shipping keep their 2025 share of global fossil CO2
+  (`r round(100 * b$bunker_share, 1)` %).
+- **Land use:** national greenhouse gas inventories by default (LULUCF Data Hub v4.1.0, from 1990). Inventories count
+  more of the land sink as human-caused than the bookkeeping models behind the budget estimates, so the budget is
+  lowered by the gap between the two: the 2025 world gap is kept for 2026 and falls linearly to zero in 2060 at
+  1.5 °C to 2080 at 2.0 °C (Gidden et al. 2023, https://doi.org/10.1038/s41586-023-06724-y).
+- **Per person:** values per person divide the cumulative amounts by the 2025 population; the shares themselves use
+  person-years from the window start to 2050.
+- **Coverage:** `r cov$countries` countries and areas. Western Sahara, Monaco and the Holy See are counted with
+  Morocco, France and Italy; from 1990 the US territories, Jersey, Guernsey and the Isle of Man, and the French
+  overseas departments and Saint-Martin with the USA, the United Kingdom and France, whose emission series include
+  them; Kosovo before 2000 with Serbia. Country and area names follow UN World Population Prospects 2024, except
+  Taiwan.
+
+## Limits
+
+- **Budget:** the likelihoods cover the uncertainty in the warming per tonne of CO2 (TCRE) only. Not included: the
+  warming after net zero (±420 GtCO2, IPCC AR6 WGI SPM Table SPM.2) and the choices about non-CO2 emissions
+  (±220 GtCO2, AR6 WGI Table 5.8); the budgets assume that non-CO2 emissions fall. Both ranges are larger than the
+  1.5 °C budget left in 2026.
+- **Inventory adjustment:** the land-use gap was `r round(gap25, 1)` GtCO2 in 2025 (world); when it closes is an
+  assumption. Ten years earlier or later gives `r round(rng$early[1])` to `r round(rng$late[1])` GtCO2 left at
+  1.5 °C instead of `r round(rng$central[1])` GtCO2 (section Inventory land use).
+- **Inventory land use:** 57 % of the 1990s values in the LULUCF Data Hub are gap-filled, mostly by carrying values
+  back; 2025 equals 2024 for most countries. The Data Hub classes eight countries' forest sinks as implausible; they
+  and Botswana carry a land-use note in the table. The values at both ends of the per-person ranking are mainly
+  land-use CO2.
+- **No inventory series:** `r length(setdiff(r$iso3, d$co2_landuse_inventory$iso3))` covered countries and areas
+  have no inventory land-use series, and their land use counts as zero: `r nm(setdiff(r$iso3, d$co2_landuse_inventory$iso3))`.
+- **Emissions:** territorial (production-based); consumption-based emissions are not included. Before 1992 the
+  fossil CO2 source splits former states (USSR, Yugoslavia, Czechoslovakia and others) into today's countries.
+- **Population:** UN WPP 2024 medium-variant projections to 2050 enter the shares.
+- **Paths:** the yearly paths are arithmetic consequences of an assumed shape; the shape is not taken from the
+  literature and is not checked for feasibility.
+- **Licence:** results on the GHG bases derive from PRIMAP-hist v2.8 (CC BY-NC-SA 4.0) and carry that licence.
+
+## Results for the default options
+
+Remaining budget from 2026 at 1.5 °C (50 %): IGCC 2025 `r round(bk15$remaining)` GtCO2 on the bookkeeping basis;
+on the inventory basis, less the land-use gap of `r round(b$inventory_adjustment)` GtCO2,
+`r round(b$remaining)` GtCO2, of which `r round(b$remaining_countries)` GtCO2 for countries. For comparison, IPCC AR6
+less the 2020–2025 emissions: `r round(ar15b$remaining)` GtCO2 (bookkeeping), `r round(ar15$remaining)` GtCO2
+(inventory). The countries' net CO2 in 2025 was `r round(e25, 1)` GtCO2.
+
+```{r chart-remaining, fig.width = 9, fig.height = 8}
+top <- r |> filter(iso3 %in% million) |>
+  arrange(desc(remaining_t_per_capita)) |>
+  (\(x) bind_rows(head(x, 15), tail(x, 15)))() |>
   distinct(iso3, .keep_all = TRUE) |>
-  mutate(country = reorder(country, remaining_t_per_capita),
-         sign = ifelse(remaining >= 0, "Within its share", "Above its share"))
+  mutate(country = reorder(country, remaining_t_per_capita), sign = sign_lab(remaining))
 ggplot(top, aes(remaining_t_per_capita, country, fill = sign)) +
   geom_col(width = 0.7) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
-  scale_fill_manual(values = fs_colours()[c(7, 6)], name = NULL) +
-  labs(title = "Remaining fair share per person, net CO2, 1.5 °C (tCO2)", x = "tCO2 per person (2025 population)",
-       y = NULL, caption = "15 highest and 15 lowest among countries with at least 1 million people. Window from 1990.") +
+  scale_fill_manual(values = sign_cols, name = "Remaining allocation", drop = FALSE) +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL,
+       caption = paste0("15 highest and 15 lowest among countries with at least 1 million people. ", opt_text(o),
+                        "\nValues at both ends are mainly land-use CO2 from national inventories; see the table.")) +
   fs_theme()
 ```
 
-```{r chart-percapita, fig.width = 7.1, fig.height = 6.5}
+```{r chart-percapita, fig.width = 9, fig.height = 7}
 r |> filter(iso3 %in% big25) |>
-  mutate(country = reorder(country, remaining_t_per_capita),
-         sign = ifelse(remaining >= 0, "Within its share", "Above its share")) |>
+  mutate(country = reorder(country, remaining_t_per_capita), sign = sign_lab(remaining)) |>
   ggplot(aes(remaining_t_per_capita, country, fill = sign)) +
   geom_col(width = 0.7) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
-  scale_fill_manual(values = fs_colours()[c(7, 6)], name = NULL) +
-  labs(title = "Remaining fair share per person, net CO2, 1.5 °C (tCO2)", x = "tCO2 per person (2025 population)",
-       y = NULL, caption = "The 25 most populous countries.") +
+  scale_fill_manual(values = sign_cols, name = "Remaining allocation", drop = FALSE) +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste("The 25 most populous countries.", opt_text(o))) +
   fs_theme()
 ```
 
 ### All countries
 
+Sorted by name. Land-use note: 1 = forest sink classed as implausible in the LULUCF Data Hub v4.1.0 read-me;
+2 = source of about 150 MtCO2 a year carried back to 1990, sink from 2015. Countries with fewer than 1 million
+people give large per-person values from small totals.
+
 ```{r table}
 r |>
-  transmute(iso3, country, `population 2025 (million)` = round(population / 1000, 2),
+  transmute(country, iso3, `population 2025 (million)` = round(population / 1000, 2),
             `share (%)` = round(100 * share, 3),
-            `remaining (tCO2 per person)` = round(remaining_t_per_capita, 1),
+            `remaining allocation (tCO2 per person)` = round(remaining_t_per_capita, 1),
             `emitted 1990-2025 (tCO2 per person)` = round(pc(emitted, population), 1),
             `2025 emissions (tCO2 per person)` = round(pc(emitted_last, population), 2),
-            `years at 2025 emissions` = round(years_left, 1),
+            `years of 2025 emissions in the remaining allocation` = round(years_left, 1),
             `debt (tCO2 per person)` = round(pc(debt, population), 1),
-            `remaining (GtCO2)` = gt(remaining)) |>
-  arrange(`remaining (tCO2 per person)`) |>
+            `remaining allocation (GtCO2)` = round(remaining / 1000, 2),
+            `land-use note` = ifelse(is.na(landuse_flag), "", ifelse(grepl("^Forest", landuse_flag), "1", "2"))) |>
+  arrange(country) |>
   knitr::kable()
+```
+
+## Budget: IGCC 2025 and IPCC AR6
+
+```{r chart-budgets, fig.width = 9, fig.height = 5.5}
+bb <- bind_rows(lapply(seq(1.5, 2.0, 0.1), function(w) {
+  bind_rows(lapply(c("igcc2025", "ar6"), function(s) bind_rows(lapply(c("bookkeeping", "inventory"), function(l) {
+    tibble(warming = w, source = s, landuse = l,
+           remaining = fs_budget(fs_options(warming = w, budget_source = s, landuse = l), d)$remaining)
+  }))))
+})) |>
+  mutate(case = factor(paste0(ifelse(source == "ar6", "IPCC AR6 less 2020–2025 emissions", "IGCC 2025"), ", ", landuse, " land use"),
+                       levels = c("IPCC AR6 less 2020–2025 emissions, bookkeeping land use", "IGCC 2025, bookkeeping land use",
+                                  "IPCC AR6 less 2020–2025 emissions, inventory land use", "IGCC 2025, inventory land use")))
+ggplot(bb, aes(warming, remaining, colour = case, linetype = case)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_line(linewidth = 0.8) + geom_point(size = 2) +
+  scale_colour_manual(values = fs_colours()[c(1, 6, 1, 6)], name = NULL) +
+  scale_linetype_manual(values = c("solid", "solid", "dashed", "dashed"), name = NULL) +
+  scale_x_continuous(breaks = seq(1.5, 2.0, 0.1)) +
+  labs(title = "Remaining carbon budget from 2026, 50 % likelihood (GtCO2)", x = "Warming level (°C above 1850–1900)",
+       y = "GtCO2", caption = "Inventory land use: less the land-use gap (default year in which it closes).") +
+  guides(colour = guide_legend(ncol = 1), linetype = guide_legend(ncol = 1)) +
+  fs_theme()
+```
+
+```{r chart-source, fig.width = 9, fig.height = 5.5}
+src <- bind_rows(r |> mutate(source = "IGCC 2025"),
+                 fs_share(fs_options(budget_source = "ar6"), d) |> mutate(source = "IPCC AR6 less 2020–2025 emissions"))
+src |> filter(iso3 %in% sel) |>
+  mutate(source = factor(source, levels = c("IGCC 2025", "IPCC AR6 less 2020–2025 emissions"))) |>
+  ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = source, shape = source)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = fs_colours()[c(6, 1)], name = NULL) +
+  scale_shape_manual(values = c(16, 17), name = NULL) +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste(cap_sel, "Inventory land use; window from 1990; population weights to 2050; 1.5 °C at 50 %.")) +
+  guides(colour = guide_legend(ncol = 1)) +
+  fs_theme()
+```
+
+## Inventory land use
+
+The world land-use CO2 on the inventory basis is lower than the bookkeeping estimate by about
+`r round(gap25, 1)` GtCO2 a year (2025). The budget on the inventory basis is lowered by
+this gap: kept for 2026, falling linearly to zero in 2060 at 1.5 °C to 2080 at 2.0 °C. At 1.5 °C the reduction is
+`r round(b$inventory_adjustment)` GtCO2; with the gap closing ten years earlier or later the budget left is
+`r round(rng$early[1])` to `r round(rng$late[1])` GtCO2 instead of `r round(rng$central[1])` GtCO2.
+
+```{r chart-gap, fig.width = 9, fig.height = 5}
+ggplot(rng, aes(warming)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_ribbon(aes(ymin = late, ymax = early), fill = fs_colours()[3], alpha = 0.4) +
+  geom_line(aes(y = central), linewidth = 0.8) + geom_point(aes(y = central), size = 2) +
+  scale_x_continuous(breaks = seq(1.5, 2.0, 0.1)) +
+  labs(title = "Remaining carbon budget from 2026, inventory land use (GtCO2)", x = "Warming level (°C above 1850–1900)",
+       y = "GtCO2", caption = "IGCC 2025 at 50 % less the land-use gap. Line: gap closes in the default year; band: ten years earlier or later.") +
+  fs_theme()
+```
+
+```{r landuse}
+rb <- fs_share(fs_options(landuse = "bookkeeping"), d)
+flip <- r |> select(iso3, country, population, inv = remaining) |>
+  inner_join(rb |> select(iso3, bk = remaining), by = "iso3") |> filter(sign(inv) != sign(bk))
+```
+
+Between the two land-use bases, `r nrow(flip)` countries (`r round(sum(flip$population, na.rm = TRUE) / 1e6, 2)`
+billion people in 2025) change the sign of their remaining allocation, among them
+`r paste(head(flip$country[order(-flip$population)], 6), collapse = ", ")`.
+
+```{r chart-landuse, fig.width = 10, fig.height = 6.5}
+flagged <- r$iso3[!is.na(r$landuse_flag)]
+lu <- bind_rows(r |> mutate(basis = "Inventory land use (default)"), rb |> mutate(basis = "Bookkeeping land use")) |>
+  filter(iso3 %in% c(sel, flagged)) |>
+  mutate(group = ifelse(iso3 %in% flagged, "Land-use note in the table", "Largest emitters"),
+         basis = factor(basis, levels = c("Inventory land use (default)", "Bookkeeping land use")))
+ord <- r |> filter(iso3 %in% c(sel, flagged))
+lu$country <- factor(lu$country, levels = ord$country[order(ord$remaining_t_per_capita)])
+ggplot(lu, aes(remaining_t_per_capita, country, colour = basis, shape = basis)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_line(aes(group = country), colour = "grey70", linewidth = 0.5) +
+  geom_point(size = 3) +
+  facet_wrap(~group, scales = "free", ncol = 2) +
+  scale_colour_manual(values = fs_colours()[c(6, 2)], name = NULL) +
+  scale_shape_manual(values = c(16, 17), name = NULL) +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste(cap_sel, "Window from 1990; population weights to 2050; 1.5 °C at 50 % (IGCC 2025).")) +
+  fs_theme()
 ```
 
 ## Warming levels
 
-```{r chart-warming, fig.width = 7.1, fig.height = 5}
-runs <- bind_rows(lapply(seq(1.5, 2.0, 0.1), function(w) fs_share(fs_options(warming = w), d) |> mutate(warming = w)))
-runs |> filter(iso3 %in% sel) |>
-  ggplot(aes(warming, remaining_t_per_capita, colour = country)) +
-  geom_hline(yintercept = 0, linewidth = 0.3) +
-  geom_line(linewidth = 0.8) + geom_point(size = 1.5) +
-  scale_colour_manual(values = c(fs_colours(), "#999999", "#882255", "#44AA99"), name = NULL) +
-  scale_x_continuous(breaks = seq(1.5, 2.0, 0.1)) +
-  labs(title = "Remaining fair share per person by warming level, net CO2 (tCO2)", x = "Warming level (°C), 50 % likelihood",
-       y = "tCO2 per person", caption = cap_sel) +
-  guides(colour = guide_legend(ncol = 3)) +
+```{r chart-warming, fig.width = 9, fig.height = 6}
+wl <- bind_rows(lapply(c(1.5, 1.7, 2.0), function(w) fs_share(fs_options(warming = w), d) |> mutate(warming = w)))
+wl |> filter(iso3 %in% sel) |>
+  mutate(warming = factor(sprintf("%.1f °C", warming), levels = c("1.5 °C", "1.7 °C", "2.0 °C")),
+         country = factor(country, levels = r$country[r$iso3 %in% sel][order(r$remaining_t_per_capita[r$iso3 %in% sel])])) |>
+  ggplot(aes(remaining_t_per_capita, country, colour = warming)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_line(aes(group = country), colour = "grey70", linewidth = 0.5) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = fs_colours()[c(6, 4, 2)], name = "Warming level, 50 %") +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste(cap_sel, "IGCC 2025; inventory land use; window from 1990; population weights to 2050.")) +
   fs_theme()
 ```
 
 ## Window start: 1990 or 1850
 
-Bookkeeping land use in both cases, because national inventories start in 1990. The same budget, with the window
-starting in 1850 instead of 1990: more past emissions count, and population is weighted from 1850.
+National inventories start in 1990, so both windows here use bookkeeping land use; the 1990 values therefore differ
+from the default charts. Before 1950 population is from Gapminder v8.
 
-```{r chart-start, fig.width = 7.1, fig.height = 4.8}
-st <- bind_rows(fs_share(fs_options(landuse = "bookkeeping"), d) |> mutate(start = "1990"),
+```{r chart-start, fig.width = 9, fig.height = 5.5}
+st <- bind_rows(rb |> mutate(start = "1990"),
                 fs_share(fs_options(start = 1850, landuse = "bookkeeping"), d) |> mutate(start = "1850"))
 st |> filter(iso3 %in% sel) |>
-  ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = start)) +
+  mutate(start = factor(start, levels = c("1990", "1850"))) |>
+  ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = start, shape = start)) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
-  geom_point(size = 2.5) +
-  scale_colour_manual(values = fs_colours()[c(7, 1)], name = "Window from") +
-  labs(title = "Remaining fair share per person, net CO2, 1.5 °C (tCO2)", x = "tCO2 per person (2025 population)",
-       y = NULL, caption = paste(cap_sel, "Population 1850-1949: Gapminder v8.")) +
-  fs_theme()
-```
-
-## Land use: bookkeeping models or national inventories
-
-National inventories count more of the land sink as human-caused. With `landuse = "inventory"`, land use comes
-from the national inventories (LULUCF Data Hub v4.1.0, from 1990) and the IPCC budget from 2020 is 170 GtCO2 lower
-(IPCC AR6 WGIII Chapter 7, Cross-Chapter Box 6); land use in 2020–2025 is counted on the inventory basis too.
-
-```{r chart-landuse-budget, fig.width = 7.1, fig.height = 4.4}
-lb <- bind_rows(lapply(seq(1.5, 2.0, 0.1), function(w) {
-  bind_rows(tibble(warming = w, basis = "Bookkeeping models",
-                   rem = fs_budget(fs_options(warming = w, landuse = "bookkeeping"), d)$remaining),
-            tibble(warming = w, basis = "National inventories", rem = fs_budget(fs_options(warming = w), d)$remaining))
-}))
-ggplot(lb, aes(warming, rem, colour = basis)) +
-  geom_line(linewidth = 0.9) + geom_point(size = 2) +
-  scale_colour_manual(values = fs_colours()[c(1, 4)], name = NULL) +
-  scale_x_continuous(breaks = seq(1.5, 2.0, 0.1)) +
-  labs(title = "World remaining CO2 budget after 2025 at 50 % likelihood (GtCO2)", x = "Warming level (°C)", y = "GtCO2",
-       caption = "Inventory basis: IPCC budget less 170 GtCO2, less inventory-basis net CO2 of 2020-2025.") +
-  fs_theme()
-```
-
-```{r chart-landuse, fig.width = 7.1, fig.height = 5}
-lu <- bind_rows(fs_share(fs_options(landuse = "bookkeeping"), d) |> mutate(basis = "Bookkeeping models"),
-                r |> mutate(basis = "National inventories"))
-lu |> filter(iso3 %in% sel) |>
-  ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = basis)) +
-  geom_vline(xintercept = 0, linewidth = 0.3) +
-  geom_point(size = 2.5) +
-  scale_colour_manual(values = fs_colours()[c(1, 4)], name = NULL) +
-  labs(title = "Remaining fair share per person, net CO2, 1.5 °C (tCO2)", x = "tCO2 per person (2025 population)",
-       y = NULL, caption = paste(cap_sel, "Window from 1990.")) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = fs_colours()[c(6, 1)], name = "Window from") +
+  scale_shape_manual(values = c(16, 17), name = "Window from") +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste(cap_sel, "Bookkeeping land use; population weights to 2050; 1.5 °C at 50 % (IGCC 2025).")) +
   fs_theme()
 ```
 
 ## Likelihood translation
 
-Each row holds the 50 % budget of one warming level fixed; the columns give the likelihood at which that budget
-keeps warming below each level (linear interpolation between the IPCC columns; no number outside 17–83 %).
+Each row holds the 50 % budget of one warming level fixed; the columns give the likelihood (TCRE uncertainty only)
+at which that budget keeps warming below each level, interpolated linearly between the columns of the budget table
+and rounded to 5 percentage points; no number outside the columns.
 
 ```{r translate}
-fs_translate(d$rcb) |>
-  select(ref_warming, budget_gtco2, warming, label) |>
-  tidyr::pivot_wider(names_from = warming, values_from = label, names_prefix = "below ") |>
-  rename(`50 % budget of` = ref_warming, `GtCO2 from 2020` = budget_gtco2) |>
-  knitr::kable()
+tr5 <- function(tab, lab) {
+  fs_translate(tab) |>
+    mutate(label = ifelse(is.na(likelihood_pct), label, paste0(5 * round(likelihood_pct / 5), " %"))) |>
+    select(ref_warming, budget_gtco2, warming, label) |>
+    tidyr::pivot_wider(names_from = warming, values_from = label, names_prefix = "below ") |>
+    rename(`50 % budget of (°C)` = ref_warming, !!lab := budget_gtco2)
+}
+knitr::kable(tr5(d$igcc, "IGCC 2025, GtCO2 from 2026"))
+knitr::kable(tr5(d$rcb, "IPCC AR6, GtCO2 from 2020"))
 ```
 
 ## Past windows, four gas bases
 
 Window 1990–2025, no budget: the countries' emissions over the window are shared by person-years over the same
-years; the chart shows emissions minus that share per person, which add up to zero over all countries.
+years; the chart shows each country's emissions minus that allocation, per person (the debt; they add up to zero
+over all countries).
 
-```{r chart-gases, fig.width = 7.1, fig.height = 5}
+```{r chart-gases, fig.width = 9, fig.height = 6.5}
 gases <- bind_rows(lapply(c("gross_co2", "net_co2", "gross_ghg", "net_ghg"), function(g)
   fs_share(fs_options(gas = g, end = 2025), d) |> mutate(gas = g)))
 gases |> filter(iso3 %in% sel) |>
   mutate(gas = factor(gas, levels = c("gross_co2", "net_co2", "gross_ghg", "net_ghg"),
                       labels = c("Gross CO2", "Net CO2", "Gross GHG", "Net GHG"))) |>
-  ggplot(aes(-remaining_t_per_capita, reorder(country, -remaining_t_per_capita), fill = gas)) +
+  ggplot(aes(pc(debt, population), reorder(country, pc(debt, population)), fill = gas)) +
   geom_col(position = position_dodge(width = 0.8), width = 0.75) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
   scale_fill_manual(values = fs_colours()[c(2, 3, 4, 6)], name = NULL) +
-  labs(title = "Emissions above the equal per capita share per person, 1990–2025 (t)",
+  labs(title = "Emissions minus the equal per capita allocation, 1990–2025 (tCO2 or tCO2e per person)",
        x = "tCO2 or tCO2e per person (2025 population)", y = NULL,
-       caption = paste(cap_sel, "Net bases: inventory land use.\nGHG bases: AR6 GWP100, PRIMAP-hist v2.8 (CC BY-NC-SA 4.0).")) +
+       caption = paste(cap_sel, "Net bases: inventory land use.\nGHG bases: AR6 GWP100 (2021 values), PRIMAP-hist v2.8 (CC BY-NC-SA 4.0).")) +
   guides(fill = guide_legend(reverse = TRUE)) +
   fs_theme()
 ```
 
-## Five-yearly targets
+## Illustrative yearly paths
 
-- **Countries with a remaining fair share:** emissions decline exponentially from their 2025 level, at the rate
-  that makes their emissions from 2026 on add up to the remaining fair share (rate = 2025 emissions / remaining
-  fair share). Emissions approach zero but never reach it; the share still to be emitted after 2100 is in the table.
-- **Countries in debt (no remaining fair share):** emissions move exponentially from the 2025 level to a constant
-  floor, 99 % of the way by 2030. The floor is the level at which the emissions from 2026 to 2100 add up to the
-  remaining fair share: the debt, including what is still emitted on the way down, is paid in equal yearly amounts
-  over 2030–2100. The floor is negative: net removals or bought allowances every year.
-- **Countries with net CO2 at or below zero in 2025 and a remaining fair share:** no target.
+These paths are arithmetic consequences of each country's remaining allocation and of an assumed path shape; the
+shape is not taken from the literature and is not checked for feasibility. They are not proposed or recommended
+national pathways. Every country's yearly values from 2026 add up exactly to its remaining allocation.
+
+- **Decline** (remaining allocation at least the emissions of the transition below): emissions decline
+  exponentially from the 2025 level, at the yearly rate that makes the emissions from 2026 on add up to the remaining
+  allocation; part of it falls after 2100.
+- **Floor** (all other countries, including those with net CO2 at or below zero in 2025): emissions move
+  exponentially from the 2025 level to a constant level, reached in 2030 and held to 2100, set so that the emissions
+  of 2026–2100 add up to the remaining allocation. A negative level means net removals or acquired allowances every
+  year; a positive level (countries with net CO2 at or below zero in 2025) is the yearly emission the allocation
+  allows. At the boundary between the two shapes both reach zero by 2030.
 
 ```{r targets}
-tg <- fs_targets(r)
+tg <- fs_targets(r, years = 2026:2100)
 tg_all <- bind_rows(lapply(seq(1.5, 2.0, 0.1), function(w)
-  fs_targets(fs_share(fs_options(warming = w), d)) |> mutate(warming = w, landuse = "inventory", start = 1990)))
+  fs_targets(fs_share(fs_options(warming = w), d)) |>
+    mutate(warming = w, budget_source = "igcc2025", landuse = "inventory", start = 1990)))
 readr::write_csv(tg_all, file.path(root, "reports", "fair_share_targets.csv.gz"))
-tg |> distinct(iso3, status) |> count(status, name = "countries") |> knitr::kable()
-index_path <- function(ids) {
-  x <- r |> filter(iso3 %in% ids)
-  tg |> filter(iso3 %in% ids) |> select(country, year, change_pct) |>
-    bind_rows(tibble(country = x$country, year = 2025, change_pct = 0)) |>
-    mutate(index = 100 + change_pct)
-}
+st_n <- tg |> distinct(iso3, status) |> count(status, name = "countries")
+knitr::kable(st_n)
+glob <- tg |> group_by(year) |> summarise(gt = sum(target, na.rm = TRUE) / 1000)
+after <- tg |> filter(status == "decline", year == 2100) |> distinct(iso3, after_last_pct) |>
+  left_join(r |> select(iso3, remaining), by = "iso3") |> summarise(gt = sum(remaining * after_last_pct / 100) / 1000)
+check <- sum(glob$gt) + after$gt
+stopifnot(abs(check - b$remaining_countries) < 1e-6 * max(1, abs(b$remaining_countries)))
+nz <- glob$year[which(glob$gt <= 0)[1]]
+neg <- tg |> filter(status == "floor", floor < 0) |> distinct(iso3, deficit) |> summarise(gt = sum(deficit) / 1000)
 ```
 
-```{r chart-targets, fig.width = 7.1, fig.height = 5}
+Summed over all countries the paths give `r round(glob$gt[glob$year == 2026], 1)` GtCO2 in 2026,
+`r round(glob$gt[glob$year == 2030], 1)` GtCO2 in 2030 and `r round(glob$gt[glob$year == 2100], 1)` GtCO2 in 2100,
+against `r round(e25, 1)` GtCO2 in 2025; the sum first reaches zero in `r nz`. The yearly sums of 2026–2100 plus the
+decline paths after 2100 (`r round(after$gt)` GtCO2) equal the remaining budget for countries
+(`r round(b$remaining_countries, 1)` GtCO2). The sum is not a global pathway. It adds up to the budget only if the
+negative values (`r round(neg$gt)` GtCO2 over 2026–2100 in countries with a negative level) are net removals within
+those countries; if allowances are acquired from other countries instead, the sellers' emissions must be lower than
+their paths by the same amount. The paths are therefore not caps for model runs with trading.
+
+```{r chart-global, fig.width = 9, fig.height = 5}
+ggplot(bind_rows(tibble(year = 2025, gt = e25), glob), aes(year, gt)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_line(linewidth = 0.8) +
+  scale_x_continuous(breaks = c(2025, seq(2030, 2100, 10))) +
+  labs(title = "Sum of the national paths, net CO2 (GtCO2 per year)", x = NULL, y = "GtCO2 per year",
+       caption = paste("All countries.", opt_text(o))) +
+  fs_theme()
+```
+
+```{r chart-decline, fig.width = 10, fig.height = 5.5}
+idx <- tg |> left_join(r |> select(iso3, emitted_last), by = "iso3") |>
+  mutate(index = 100 * target / emitted_last)
 dec <- r |> filter(iso3 %in% tg$iso3[tg$status == "decline"]) |> arrange(desc(emitted_last)) |> head(10)
-index_path(dec$iso3) |>
-  ggplot(aes(year, index, colour = country)) +
-  geom_line(linewidth = 0.8) + geom_point(size = 1.2) +
-  scale_colour_manual(values = c(fs_colours(), "#999999", "#882255"), name = NULL) +
-  scale_x_continuous(breaks = seq(2025, 2100, 10)) +
-  labs(title = "Target emissions, countries with a fair share left (2025 = 100)", x = NULL,
-       y = "Emissions (2025 = 100)",
-       caption = "The 10 largest emitters in 2025 with a remaining fair share. Net CO2, 1.5 °C.") +
-  guides(colour = guide_legend(ncol = 3)) +
+bind_rows(idx |> filter(iso3 %in% dec$iso3), tibble(iso3 = dec$iso3, country = dec$country, year = 2025, index = 100)) |>
+  mutate(country = factor(country, levels = dec$country)) |>
+  ggplot(aes(year, index)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_line(linewidth = 0.8, colour = fs_colours()[6]) +
+  facet_wrap(~country, ncol = 5) +
+  scale_x_continuous(breaks = c(2030, 2060, 2090)) +
+  labs(title = "Path with an exponential decline, net CO2 (% of 2025)", x = NULL, y = "% of 2025",
+       caption = paste("The 10 largest emitters in 2025 with a decline path.", opt_text(o))) +
   fs_theme()
 ```
 
-```{r chart-debt, fig.width = 7.1, fig.height = 5}
-debt_sel <- unique(c(head(r$iso3[r$iso3 %in% tg$iso3[tg$status == "debt"]][order(-r$emitted_last[r$iso3 %in% tg$iso3[tg$status == "debt"]])], 10), "KOR"))
-index_path(debt_sel) |>
-  ggplot(aes(year, index, colour = country)) +
-  geom_hline(yintercept = 0, linewidth = 0.3) +
-  geom_line(linewidth = 0.8) + geom_point(size = 1.2) +
-  scale_colour_manual(values = c(fs_colours(), "#999999", "#882255", "#44AA99"), name = NULL) +
-  scale_x_continuous(breaks = seq(2025, 2100, 10)) +
-  labs(title = "Target emissions, countries in debt (2025 = 100)", x = NULL, y = "Emissions (2025 = 100)",
-       caption = "The 10 largest emitters in 2025 without a remaining fair share, and Korea.\nBelow 0: net removals or bought allowances.") +
-  guides(colour = guide_legend(ncol = 3)) +
+```{r chart-floor-path, fig.width = 10, fig.height = 5.5}
+fl_ids <- r |> filter(iso3 %in% tg$iso3[tg$status == "floor"], emitted_last > 0) |> arrange(desc(emitted_last))
+fl_ids <- unique(c(head(fl_ids$iso3, 9), "KOR"))
+fl_ids <- fl_ids[fl_ids %in% tg$iso3[tg$status == "floor"]]
+fl_names <- r$country[match(fl_ids, r$iso3)]
+bind_rows(idx |> filter(iso3 %in% fl_ids), tibble(iso3 = fl_ids, country = fl_names, year = 2025, index = 100)) |>
+  mutate(country = factor(country, levels = fl_names)) |>
+  ggplot(aes(year, index)) +
+  geom_hline(yintercept = 0, linewidth = 0.3, colour = "grey50") +
+  geom_line(linewidth = 0.8, colour = fs_colours()[7]) +
+  facet_wrap(~country, ncol = 5) +
+  scale_x_continuous(breaks = c(2030, 2060, 2090)) +
+  scale_y_continuous(breaks = seq(-100, 100, 50)) +
+  labs(title = "Path with a constant level from 2030, net CO2 (% of 2025)", x = NULL, y = "% of 2025",
+       caption = paste0("The largest emitters in 2025 with a floor path, and the Republic of Korea. Below 0: net removals or acquired allowances.\n", opt_text(o))) +
   fs_theme()
 ```
 
-```{r chart-floor, fig.width = 7.1, fig.height = 6}
-tg |> filter(status == "debt", year == 2030, iso3 %in% million) |>
+```{r chart-floor, fig.width = 9, fig.height = 7}
+tg |> filter(status == "floor", year == 2030, floor < 0, iso3 %in% million) |>
   arrange(floor_t_per_capita) |> head(25) |>
   ggplot(aes(floor_t_per_capita, reorder(country, -floor_t_per_capita))) +
-  geom_col(width = 0.7, fill = fs_colours()[7]) +
+  geom_col(width = 0.7, fill = fs_colours()[3]) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
-  labs(title = "Floor level per person, 2030–2100 (tCO2 per year)", x = "tCO2 per person per year (2025 population)",
-       y = NULL, caption = "The 25 lowest floors among countries in debt\nwith at least 1 million people. Net CO2, 1.5 °C.") +
+  labs(title = "Constant level 2030–2100, net CO2 (tCO2 per person per year)",
+       x = "tCO2 per person per year (2025 population)", y = NULL,
+       caption = paste("The 25 most negative levels among countries with at least 1 million people.", opt_text(o))) +
   fs_theme()
 ```
 
 ```{r table-targets}
 tg |>
-  filter(year %in% c(2030, 2035, 2040, 2050, 2075, 2100)) |>
-  select(iso3, country, year, change_pct, rate_pct_per_year, floor_t_per_capita, status, after_last_pct) |>
+  filter(year %in% c(2026, 2030, 2040, 2050, 2075, 2100)) |>
+  select(iso3, country, year, change_pct, rate_pct_per_year, floor_t_per_capita, status, deficit, after_last_pct) |>
   mutate(change_pct = round(change_pct)) |>
   tidyr::pivot_wider(names_from = year, values_from = change_pct, names_prefix = "% vs 2025, ") |>
   left_join(r |> select(iso3, population, emitted_last), by = "iso3") |>
-  transmute(iso3, country, status, `2025 (tCO2 per person)` = round(pc(emitted_last, population), 2),
+  transmute(country, iso3, path = status, `2025 (tCO2 per person)` = round(pc(emitted_last, population), 2),
             across(starts_with("% vs 2025")),
-            `decline (% per year)` = ifelse(status == "decline", round(rate_pct_per_year, 1), NA),
-            `floor (tCO2 per person per year)` = round(floor_t_per_capita, 2),
+            `decline (% per year)` = round(rate_pct_per_year, 1),
+            `level 2030-2100 (tCO2 per person per year)` = round(floor_t_per_capita, 2),
+            `negative values 2026-2100 (tCO2 per person)` = round(pc(deficit, population), 1),
             `left after 2100 (%)` = round(after_last_pct, 1)) |>
   arrange(country) |>
   knitr::kable()
 ```
 
-Targets for every warming level, in MtCO2 per year and per person, are in `reports/fair_share_targets.csv.gz`.
+The paths for 2026 and every fifth year from 2030, for every warming level with the default options, are in
+`reports/fair_share_targets.csv.gz` (MtCO2 per year; the level also per person).
 
-## Capability modifier: options (defaults not yet chosen)
+## Capability modifier
 
 Equal cumulative per capita is the rule; modifiers adjust it. The capability modifier, `modifiers = "capability"`
-(Pelz et al. 2025, Environ. Res. Lett. 20, 024012, https://doi.org/10.1088/1748-9326/ada45f, supplement eq. 2),
-weights each country's person-years by F(its GDP per person, total GDP over total population 1990–2019), so its
-share falls as GDP per person rises; remaining = share × global total − own emissions, as without the modifier. Published choices: F = 1/√y with GDP at market exchange rates. GDP: World Bank WDI; ten countries
-filled from the Maddison Project Database 2023; countries without any GDP data get the world average.
+(Pelz et al. 2025, https://doi.org/10.1088/1748-9326/ada45f, supplement eq. 2), weights each country's person-years
+by F(its GDP per person, total GDP over total population 1990–2019), so its share falls as GDP per person rises.
+Defaults, as published: F = 1/√y with GDP at market exchange rates. GDP: World Bank WDI; ten countries filled from
+the Maddison Project Database 2023; nine small territories take the GDP per person of the state that administers
+them or with which they are associated. The weights apply to the whole window, as in the paper; windows start in
+1990 or later.
 
 ```{r capability}
 cap_opts <- list(
   "No modifier" = fs_options(),
-  "Capability, 1/√y, market rates (published)" = fs_options(modifiers = "capability"),
+  "Capability, 1/√y, market rates (default)" = fs_options(modifiers = "capability"),
   "Capability, 1/y, market rates" = fs_options(modifiers = "capability", capability_fn = "inv"),
   "Capability, 1/asinh(y), market rates" = fs_options(modifiers = "capability", capability_fn = "inv_asinh"),
   "Capability, 1/√y, PPP" = fs_options(modifiers = "capability", gdp_basis = "ppp")
@@ -308,89 +478,108 @@ cap_opts <- list(
 cap <- bind_rows(lapply(names(cap_opts), function(k) fs_share(cap_opts[[k]], d) |> mutate(variant = k))) |>
   mutate(variant = factor(variant, levels = names(cap_opts)))
 cov_cap <- attr(fs_share(cap_opts[[2]], d), "coverage")$no_gdp
+sw <- cap |> filter(variant %in% names(cap_opts)[1:2]) |> select(iso3, variant, remaining) |>
+  tidyr::pivot_wider(names_from = variant, values_from = remaining)
+n_switch <- sum(sign(sw[[2]]) != sign(sw[[3]]))
 ```
 
-Countries with no GDP data (world average used): `r paste(cov_cap, collapse = ", ")`.
+Countries with no GDP data (world average used): `r if (length(cov_cap)) nm(cov_cap) else "none"`. With the default
+capability modifier `r n_switch` countries change the sign of their remaining allocation.
 
-```{r chart-capability, fig.width = 7.1, fig.height = 6}
+```{r chart-capability, fig.width = 9, fig.height = 6.5}
 cap |> filter(iso3 %in% sel) |>
-  ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = variant)) +
+  ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = variant, shape = variant)) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
-  geom_point(size = 2.4) +
-  scale_colour_manual(values = dot_colours, name = NULL) +
-  labs(title = "Remaining fair share per person, net CO2, 1.5 °C (tCO2)", x = "tCO2 per person (2025 population)",
-       y = NULL, caption = paste(cap_sel, "Inventory land use; window from 1990.")) +
-  guides(colour = guide_legend(ncol = 1)) +
-  fs_theme()
-```
-
-```{r chart-capability-pc, fig.width = 7.1, fig.height = 6}
-cap |> filter(iso3 %in% big25, variant %in% names(cap_opts)[1:2]) |>
-  ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = variant)) +
-  geom_vline(xintercept = 0, linewidth = 0.3) +
-  geom_point(size = 2.4) +
-  scale_colour_manual(values = dot_colours[1:2], name = NULL) +
-  labs(title = "Remaining fair share per person, net CO2, 1.5 °C (tCO2)", x = "tCO2 per person (2025 population)",
-       y = NULL, caption = "The 25 most populous countries.") +
+  geom_point(size = 2.8, alpha = 0.85) +
+  scale_colour_manual(values = fs_colours()[c(1, 6, 7, 4, 8)], name = NULL) +
+  scale_shape_manual(values = c(16, 17, 15, 18, 4), name = NULL) +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste(cap_sel, opt_text(o))) +
   guides(colour = guide_legend(ncol = 1)) +
   fs_theme()
 ```
 
 ## Alternatives to the defaults
 
-Decided 2026-12-03: population weights to 2050, overshoot amount from category C2, person-years over the whole
-window, and no likelihood number outside the IPCC columns (17–83 %). The charts below show the alternatives.
+Defaults and their sources: population weights to 2050 (Fanning & Hickel 2023); person-years over the whole
+window (Fanning & Hickel 2023); likelihoods only within the columns of the budget table. The charts below show
+alternatives.
 
 ### Last year of the population weights
 
-```{r chart-popend, fig.width = 7.1, fig.height = 4.8}
+```{r chart-popend, fig.width = 9, fig.height = 5.5}
 pe <- bind_rows(lapply(c(2050, 2075, 2100), function(y) fs_share(fs_options(pop_end = y), d) |> mutate(pop_end = y)))
 pe |> filter(iso3 %in% sel) |>
   ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = factor(pop_end))) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
-  geom_point(size = 2.5) +
-  scale_colour_manual(values = fs_colours()[c(1, 2, 3)], name = "Population weights to") +
-  labs(title = "Remaining fair share per person, net CO2, 1.5 °C (tCO2)", x = "tCO2 per person (2025 population)",
-       y = NULL, caption = paste(cap_sel, "Fanning & Hickel (2023) weight population to 2050.")) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = fs_colours()[c(6, 2, 4)], name = "Population weights to") +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste(cap_sel, "IGCC 2025, 1.5 °C at 50 %; inventory land use; window from 1990.")) +
   fs_theme()
 ```
 
-### Overshoot amount
+### Overshoot: IPCC AR6 WGIII category C2
 
-```{r chart-overshoot, fig.width = 7.1, fig.height = 4.8}
-os <- bind_rows(lapply(c("C1", "C2"), function(k)
-  fs_share(fs_options(budget = "overshoot", overshoot_category = k), d) |> mutate(category = k)))
-os |> filter(iso3 %in% sel) |>
-  mutate(removal_pc = pc(removal, population)) |>
-  ggplot(aes(removal_pc, reorder(country, removal_pc), fill = category)) +
-  geom_col(position = position_dodge(width = 0.8), width = 0.75) +
-  scale_fill_manual(values = fs_colours()[c(3, 6)], name = "IPCC category") +
-  labs(title = "Extra emissions before the peak per person, removed again by 2100 (tCO2)",
-       x = "tCO2 per person (2025 population)", y = NULL,
-       caption = "Share x the net-negative CO2 after net zero:\nC1 220 GtCO2, C2 360 GtCO2 (AR6 WGIII Table SPM.2).") +
-  guides(fill = guide_legend(reverse = TRUE)) +
-  fs_theme()
-```
+With `budget = "overshoot"` (IPCC AR6 budget source, 1.5 °C only) the allocation follows the median cumulative net
+CO2 of category C2 (limit warming to 1.5 °C, more than 50 %, after a high overshoot; AR6 WGIII Table SPM.2): 720
+GtCO2 from 2020 to net zero CO2 (the peak) and 400 GtCO2 from 2020 to 2100. Each country's allocation up to the peak
+is higher by its share of the 320 GtCO2 between them, which is removed again by 2100. Net-negative emissions may
+not reverse warming one for one.
 
-### Period-average shares against year-by-year past shares
-
-The alternative charges the past year by year (debt) and shares only the remaining budget by future person-years.
-
-```{r chart-method, fig.width = 7.1, fig.height = 4.8}
-fut <- d$population |> filter(year >= 2026, year <= 2050) |> group_by(iso3 = iso3_emissions) |>
-  summarise(py = sum(pop_thousand)) |> filter(iso3 %in% r$iso3) |> mutate(s = py / sum(py))
-cmp <- r |> left_join(fut, by = "iso3") |>
-  mutate(`Year-by-year past, future by person-years` = pc(-debt + s * 1000 * b$remaining_countries, population),
-         `Person-years over the whole window` = remaining_t_per_capita) |>
+```{r chart-overshoot, fig.width = 9, fig.height = 5.5}
+ov <- fs_share(fs_options(budget = "overshoot", budget_source = "ar6"), d)
+wi <- fs_share(fs_options(budget_source = "ar6"), d)
+bind_rows(wi |> transmute(iso3, country, v = remaining_t_per_capita, k = "Within the AR6 budget"),
+          ov |> transmute(iso3, country, v = pc(fair_peak - emitted, population), k = "C2, to the peak"),
+          ov |> transmute(iso3, country, v = remaining_t_per_capita, k = "C2, by 2100")) |>
   filter(iso3 %in% sel) |>
-  select(country, `Year-by-year past, future by person-years`, `Person-years over the whole window`) |>
-  tidyr::pivot_longer(-country)
-ggplot(cmp, aes(value, reorder(country, value), colour = name)) +
+  mutate(k = factor(k, levels = c("C2, to the peak", "Within the AR6 budget", "C2, by 2100"))) |>
+  ggplot(aes(v, reorder(country, v), colour = k, shape = k)) +
   geom_vline(xintercept = 0, linewidth = 0.3) +
-  geom_point(size = 2.5) +
-  scale_colour_manual(values = fs_colours()[c(1, 7)], name = NULL) +
-  labs(title = "Remaining fair share per person, net CO2, 1.5 °C, two methods (tCO2)",
-       x = "tCO2 per person (2025 population)", y = NULL, caption = cap_sel) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = fs_colours()[c(7, 1, 6)], name = NULL) +
+  scale_shape_manual(values = c(17, 16, 15), name = NULL) +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste(cap_sel, "IPCC AR6; inventory land use; window from 1990; population weights to 2050; 1.5 °C.")) +
+  guides(colour = guide_legend(ncol = 1)) +
+  fs_theme()
+```
+
+### Shares of the past year by year
+
+The alternative shares each past year's emissions by that year's population (Neumayer 2000,
+https://doi.org/10.1016/S0921-8009(00)00135-X; Matthews 2016, https://doi.org/10.1038/nclimate2774) and the remaining
+budget by person-years 2026–2050.
+
+```{r chart-method, fig.width = 9, fig.height = 5.5}
+past <- 1990:2025
+pp <- d$population |> filter(year %in% past) |> group_by(iso3 = iso3_emissions, year) |>
+  summarise(p = sum(pop_thousand), .groups = "drop") |> filter(iso3 %in% r$iso3) |>
+  group_by(year) |> mutate(s = p / sum(p)) |> ungroup()
+ee <- bind_rows(lapply(past, function(y) fs_share(fs_options(single_year = y), d) |>
+  transmute(iso3, year = y, e = emitted)))
+yy <- ee |> inner_join(pp, by = c("iso3", "year")) |> group_by(year) |> mutate(g = sum(e)) |> ungroup() |>
+  group_by(iso3) |> summarise(debt_yearly = sum(e - g * s))
+fut <- d$population |> filter(year >= 2026, year <= 2050) |> group_by(iso3 = iso3_emissions) |>
+  summarise(py = sum(pop_thousand)) |> filter(iso3 %in% r$iso3) |> mutate(sf = py / sum(py))
+r |> left_join(yy, by = "iso3") |> left_join(fut, by = "iso3") |>
+  mutate(`Year by year in the past, person-years 2026–2050 for the budget` =
+           pc(-debt_yearly + sf * 1000 * b$remaining_countries, population),
+         `Person-years over the whole window (default)` = remaining_t_per_capita) |>
+  filter(iso3 %in% sel) |>
+  select(country, `Person-years over the whole window (default)`,
+         `Year by year in the past, person-years 2026–2050 for the budget`) |>
+  tidyr::pivot_longer(-country) |>
+  mutate(name = factor(name, levels = c("Person-years over the whole window (default)",
+                                        "Year by year in the past, person-years 2026–2050 for the budget"))) |>
+  ggplot(aes(value, reorder(country, value), colour = name, shape = name)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_point(size = 3) +
+  scale_colour_manual(values = fs_colours()[c(6, 7)], name = NULL) +
+  scale_shape_manual(values = c(16, 17), name = NULL) +
+  labs(title = "Remaining allocation from 2026, net CO2 (tCO2 per person)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = paste(cap_sel, opt_text(o))) +
   guides(colour = guide_legend(ncol = 1)) +
   fs_theme()
 ```
@@ -400,8 +589,17 @@ ggplot(cmp, aes(value, reorder(country, value), colour = name)) +
 ```{r grid}
 all <- fs_run(data = d)
 readr::write_csv(all, file.path(root, "reports", "fair_shares.csv.gz"))
-all |> count(gas, landuse, start, end, budget, name = "countries") |> knitr::kable()
+all |>
+  mutate(window = paste0(start, "–", ifelse(end == "budget", "budget", end)),
+         budget = ifelse(is.na(budget), "past window, no budget",
+                         paste0(ifelse(budget_source == "igcc2025", "IGCC 2025", "IPCC AR6"), ", ", budget)),
+         gas = recode(gas, net_co2 = "net CO2", gross_co2 = "gross CO2", net_ghg = "net GHG", gross_ghg = "gross GHG"),
+         landuse = ifelse(is.na(landuse), "–", landuse)) |>
+  count(gas, landuse, window, budget, name = "option sets × countries") |>
+  knitr::kable()
 ```
 
-Written to `reports/fair_shares.csv.gz`: every country for every option set above, with absolute amounts (MtCO2),
-per-person amounts and 2025 population.
+Written to `reports/fair_shares.csv.gz`: every country for the default option grid of `fs_run()` (the rows above),
+with absolute amounts (MtCO2), per-person amounts and 2025 population; the capability, population-weight and
+year-by-year variants shown above are not in it. Rows on the GHG bases derive from PRIMAP-hist v2.8 and carry its
+licence (CC BY-NC-SA 4.0).

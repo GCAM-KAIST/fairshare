@@ -82,7 +82,30 @@ gdp <- g |>
   select(iso3, year, gdppc_mer, source_mer, gdppc_ppp, source_ppp)
 # countries with any year filled from Maddison, 1990-2019
 gdp |> filter(year <= 2019, source_mer != "WDI" | source_ppp != "WDI") |> count(iso3, name = "years_filled")
-# countries with no GDP at all in 1990-2019 (they get the world average in the capability rule)
+# countries with no GDP at all in 1990-2019
+gdp |> filter(year <= 2019) |> group_by(iso3) |> filter(all(is.na(gdppc_mer))) |> distinct(iso3) |> pull(iso3)
+```
+
+Territories with no GDP data in either source take the GDP per person of the state that administers them or with
+which they are in free association (Cook Islands, Niue): Anguilla, Montserrat, Saint Helena and the British Virgin
+Islands the United Kingdom's; Bonaire, Sint Eustatius and Saba the Netherlands'; Saint Pierre and Miquelon and Wallis
+and Futuna France's; Cook Islands and Niue New Zealand's. Remaining gaps get the world average in the capability
+modifier.
+
+```{r fill-territories}
+via <- c(AIA = "GBR", MSR = "GBR", SHN = "GBR", VGB = "GBR", BES = "NLD", SPM = "FRA", WLF = "FRA",
+         COK = "NZL", NIU = "NZL")
+for (t in names(via)) {
+  if (any(!is.na(gdp$gdppc_mer[gdp$iso3 == t]))) next
+  src <- gdp[gdp$iso3 == via[[t]], ]
+  i <- which(gdp$iso3 == t)
+  j <- match(gdp$year[i], src$year)
+  gdp$gdppc_mer[i] <- src$gdppc_mer[j]
+  gdp$gdppc_ppp[i] <- src$gdppc_ppp[j]
+  gdp$source_mer[i] <- paste0(via[[t]], " value (no data of its own)")
+  gdp$source_ppp[i] <- paste0(via[[t]], " value (no data of its own)")
+}
+# still without GDP in 1990-2019 (world average in the capability modifier)
 gdp |> filter(year <= 2019) |> group_by(iso3) |> filter(all(is.na(gdppc_mer))) |> distinct(iso3) |> pull(iso3)
 ```
 

@@ -22,16 +22,19 @@ out <- file.path(root, "inst", "extdata", "other_gases.csv.gz")
 ## Source
 
 Gütschow & Pflüger, PRIMAP-hist v2.8 (https://doi.org/10.5281/zenodo.22876287), **license CC BY-NC-SA 4.0**: the
-file written here carries the same license. Scenario `HISTCR` (country-reported data first), category `M.0.EL`
-(national total without land use, LULUCF), international aviation and shipping not included.
+file written here, and every result on the GHG bases, carries the same license. The unrounded file is used (the
+main file is rounded to three significant digits). Scenario `HISTCR` (country-reported data first), category
+`M.0.EL` (national total without land use, LULUCF), international aviation and shipping not included. Values for
+2025, and for other years without data, are the source's extrapolations.
 
-The other gases are the Kyoto basket with IPCC AR6 GWP100 values, `KYOTOGHG (AR6GWP100)`, minus `CO2`. CO2 itself
-comes from the Global Carbon Project file, so that every gas basis uses the same CO2.
+The other gases are the Kyoto basket with IPCC AR6 GWP100 values as published in 2021 (CH4 27.9, N2O 273),
+`KYOTOGHG (AR6GWP100)`, minus `CO2`. CO2 itself comes from the Global Carbon Project file, so that every gas basis
+uses the same CO2.
 
 ```{r download}
-f <- fs_download("https://zenodo.org/records/22876287/files/Guetschow_et_al_2026-PRIMAP-hist_v2.8_final_22-Sep-2026.csv?download=1",
-                 "Guetschow_et_al_2026-PRIMAP-hist_v2.8_final_22-Sep-2026.csv", dir = cache, manifest = man,
-                 note = "PRIMAP-hist v2.8, doi:10.5281/zenodo.22876287, CC BY-NC-SA 4.0")
+f <- fs_download("https://zenodo.org/records/22876287/files/Guetschow_et_al_2026-PRIMAP-hist_v2.8_final_no_rounding_22-Sep-2026.csv?download=1",
+                 "Guetschow_et_al_2026-PRIMAP-hist_v2.8_final_no_rounding_22-Sep-2026.csv", dir = cache,
+                 manifest = man, note = "PRIMAP-hist v2.8 (22 Sep 2026), unrounded, CC BY-NC-SA 4.0")
 raw <- readr::read_csv(f, na = "", show_col_types = FALSE, progress = FALSE,
                        col_types = readr::cols(.default = "c"))
 names(raw)[1:7] <- c("source", "scenario", "provenance", "area", "entity", "unit", "category")

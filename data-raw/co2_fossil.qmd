@@ -47,6 +47,11 @@ raw <- readr::read_csv(f, na = "", show_col_types = FALSE, progress = FALSE,
 - Some countries have no values in a few years after 1990, mostly before their independence, when the source
   counts their emissions with the former country (Eritrea, Timor-Leste, Kosovo, Micronesia, Marshall Islands,
   Namibia, Christmas Island). Missing values count as zero.
+- From 1990 France's series follows its national inventory with the Kyoto Protocol boundary, which includes the
+  EU overseas departments (methodology note, sections 2.1 and 2.2.18). The source also gives Guadeloupe,
+  Martinique, Réunion, French Guiana and Mayotte series of their own, estimated from the same inventory; from 1990
+  these are dropped so that the departments are counted once, with France (their population too, see
+  `population.qmd`).
 
 ```{r tidy}
 raw |> filter(is.na(`ISO 3166-1 alpha-3`)) |> group_by(Country) |>
@@ -61,6 +66,11 @@ fos <- raw |>
   summarise(mtco2 = if (all(is.na(Total))) NA_real_ else sum(Total, na.rm = TRUE), .groups = "drop") |>
   arrange(iso3, year)
 c(entities = n_distinct(fos$iso3), first_year = min(fos$year), last_year = max(fos$year))
+# French overseas departments from 1990: counted in France's series
+dom <- c("GLP", "MTQ", "REU", "GUF", "MYT")
+fos |> filter(iso3 %in% dom, year %in% c(1990, 2010, 2025)) |> group_by(year) |>
+  summarise(mtco2_dropped = sum(mtco2, na.rm = TRUE))
+fos$mtco2[fos$iso3 %in% dom & fos$year >= 1990] <- NA_real_
 ```
 
 ## Checks
