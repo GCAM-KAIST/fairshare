@@ -2,7 +2,8 @@
 
 National fair shares of the IPCC remaining carbon budget, for every country, from public data.
 
-Equal per capita shares of the IPCC AR6 remaining carbon budget at 50 % likelihood, with windows from 1850.
+Equal per capita or capability-weighted shares of the IPCC AR6 remaining carbon budget at 50 % likelihood, with
+windows from 1850.
 
 Before 1992 the fossil CO2 source splits former states (USSR, Yugoslavia, Czechoslovakia and others) into today's
 countries by their shares in the first year after the split, and calls USSR values before 1985 tentative.
@@ -17,6 +18,7 @@ fs_share(fs_options(), d)                                   # net CO2 (inventory
 fs_share(fs_options(warming = 2.0, budget = "overshoot"), d) # overshoot and return by 2100
 fs_share(fs_options(gas = "net_ghg", end = 2025), d)         # past window 1990-2025 only
 fs_share(fs_options(single_year = 2035), d)                  # population shares of one year
+fs_share(fs_options(rule = "capability"), d)                # capability (Pelz et al. 2025)
 fs_translate(d$rcb)                                          # likelihood translation table
 fs_targets(fs_share(fs_options(), d))                       # five-yearly targets, exponential decline
 res <- fs_run(data = d)                                      # every country, default option grid
@@ -26,6 +28,7 @@ res <- fs_run(data = d)                                      # every country, de
 
 | Option | Values | Default |
 |---|---|---|
+| `rule` | `equal_per_capita` or `capability` | `equal_per_capita` |
 | `gas` | `net_co2`, `gross_co2`, `net_ghg`, `gross_ghg` | `net_co2` |
 | `warming` | 1.5, 1.6, …, 2.0 (°C above 1850–1900; likelihood fixed at 50 %) | 1.5 |
 | `start` | first year of the window, 1850 or later | 1990 |
@@ -35,12 +38,17 @@ res <- fs_run(data = d)                                      # every country, de
 | `budget` | `within` (never exceeded) or `overshoot` (exceeded, back by 2100) | `within` |
 | `overshoot_category` | `C2` or `C1` (IPCC AR6 WGIII category setting the overshoot amount) | `C2` |
 | `landuse` | `inventory` (national inventories, windows from 1990; budget 170 GtCO2 lower) or `bookkeeping` (the models behind the IPCC budgets; needed for net-basis windows before 1990) | `inventory` |
+| `capability_fn` | capability weight F of GDP per person y: `inv_sqrt` (1/√y), `inv` (1/y), `inv_asinh` (1/asinh(y)) | `inv_sqrt` (to be decided) |
+| `gdp_basis` | capability GDP: `mer` (market exchange rates) or `ppp` | `mer` (to be decided) |
+| `gdp_years` | capability GDP per person: total GDP / total population over these years | 1990–2019 |
 
 Only `net_co2` has an IPCC budget; the other gas bases take past windows and single past years.
 
 ## Method
 
-- Share = the country's person-years in the window / the world's.
+- Share = the country's person-years in the window / the world's. With `rule = "capability"` (Pelz et al. 2025,
+  https://doi.org/10.1088/1748-9326/ada45f, supplement eq. 2) each country's person-years are weighted by F(its GDP
+  per person); countries without GDP data get the world average.
 - Fair = share × (the countries' emissions from `start` to 2025 + the remaining budget for countries).
 - Remaining = fair − the country's emissions from `start` to 2025. Negative: more than its share already emitted.
 - Debt = Σ over past years of (country emissions − global emissions × population share that year).
@@ -63,7 +71,8 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 `iso3`, `country`, `share`, `fair`, `emitted`, `remaining`, `remaining_t_per_capita` (2025 population),
 `years_left` (remaining / 2025 emissions; budget windows only), `emitted_last` (2025 emissions), `debt`; with
 overshoot also `removal` and
-`fair_peak`. Emissions in MtCO2 (MtCO2e for the GHG bases).
+`fair_peak`; with capability also `gdp_per_capita` and `capability_weight`. Emissions in MtCO2 (MtCO2e for the
+GHG bases).
 
 `fs_targets()`: `iso3`, `country`, `year`, `target` (MtCO2 per year), `change_pct` (against 2025),
 `rate_pct_per_year`, `status` (`decline`, `used up`, `no positive emissions`), `to_buy` (MtCO2), `after_last_pct`.
@@ -78,6 +87,7 @@ overshoot also `removal` and
 | CH4, N2O, F-gases, 1850–2025 | PRIMAP-hist v2.8, https://doi.org/10.5281/zenodo.22876287 | CC BY-NC-SA 4.0 |
 | Population, 1950–2100 | UN World Population Prospects 2024, medium variant | CC BY 3.0 IGO |
 | Population, 1850–1949 | Gapminder population v8 (today's borders), scaled to WPP in 1950 | CC BY 4.0 |
+| GDP per person, 1990–2024 | World Bank WDI (`NY.GDP.PCAP.KD`, `NY.GDP.PCAP.PP.KD`); gaps from the Maddison Project Database 2023 (https://doi.org/10.34894/INZBF2) by a log-log fit | CC BY 4.0 |
 | Remaining carbon budgets | IPCC AR6 WGI Table 5.8, https://doi.org/10.1017/9781009157896.007 | IPCC |
 | Overshoot amounts | IPCC AR6 WGIII SPM Table SPM.2 | IPCC |
 
