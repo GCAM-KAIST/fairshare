@@ -14,8 +14,8 @@
 #' the global gap in `data_end` is kept for the first year after `data_end` and falls linearly to zero in
 #' `landuse_gap_end`; `inventory_adjustment` is the sum of these yearly gaps.
 #'
-#' International aviation and shipping keep their share of global fossil CO2 in `data_end`; the rest is for
-#' countries.
+#' International aviation and shipping keep their share of global fossil CO2 in `data_end` of the budget on the
+#' bookkeeping basis; the rest, less the land-use adjustment (which concerns countries' land only), is for countries.
 #'
 #' @param opts An `fs_options` object.
 #' @param data The list from `fs_data()`.
@@ -64,6 +64,6 @@ fs_budget <- function(opts, data) {
   share <- bunkers_last / fossil_world$mtco2[fossil_world$year == last]
   remaining <- remaining_bk - adjustment
   list(budget_2020 = b2020, emitted_2020_to_end = emitted, inventory_adjustment = adjustment, remaining = remaining,
-       bunker_share = share, remaining_countries = remaining * (1 - share), overshoot = o,
+       bunker_share = share, remaining_countries = remaining_bk * (1 - share) - adjustment, overshoot = o,
        overshoot_countries = o * (1 - share))
 }

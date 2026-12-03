@@ -23,7 +23,7 @@ ext <- file.path(root, "inst", "extdata")
 
 Forster et al. 2026, Indicators of Global Climate Change 2025 (https://doi.org/10.5194/essd-18-3889-2026), Table 8:
 remaining carbon budget from 1 January 2026, GtCO2, rounded to 10 GtCO2, by warming level and likelihood (TCRE
-uncertainty only). It is an annual update by AR6 authors with the AR6 methods, not an IPCC assessment. Compared with
+uncertainty only). It is an annual update that applies the AR6 methods; it is not an IPCC assessment. Compared with
 AR6 it reflects the emissions of 2020–2025 (about 250 GtCO2), an updated estimate of non-CO2 and aerosol forcing
 (about −100 GtCO2), the AR6 scenario set (about −10 GtCO2) and the higher observed warming (a few tens of GtCO2),
 as the paper states. The table is read from the journal's spreadsheet of Table 8.
@@ -141,7 +141,7 @@ tr5(d$rcb)
 
 ## Overshoot amounts
 
-IPCC AR6 WGIII SPM Table SPM.2, category C2 (limit warming to 1.5 °C, more than 50 %, after a high overshoot),
+IPCC AR6 WGIII SPM Table SPM.2, category C2 (return warming to 1.5 °C, more than 50 %, after a high overshoot),
 medians: cumulative net CO2 from 2020 to net zero CO2 and to 2100. With `budget = "overshoot"` (AR6, 1.5 °C) the
 first is the peak and the second the end amount; the net-negative CO2 between them is removed before 2100. The
 column `net_negative_after_net_zero_gtco2` is the median of the scenarios' net-negative amounts, which need not equal

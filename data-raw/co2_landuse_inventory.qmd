@@ -70,15 +70,16 @@ inv <- bind_rows(inv, tr) |> arrange(iso3, year)
 
 The column `landuse_flag` marks series to read with care; the values are used as they are.
 
-- The Data Hub's read-me (Table 5) lists eight countries whose reported forest sinks it classes as implausible
-  (implied net removal stronger than 10 tCO2 per hectare per year over more than 1 Mha; Grassi et al. 2022).
+- The Data Hub's read-me (Table 5) flags eight countries whose reported forest sink is stronger than 10 tCO2 per
+  hectare per year over more than 1 Mha (the criterion of Grassi et al. 2022).
 - Botswana's series: a source of about 150 MtCO2 a year carried back from 2002 to 1990, values between 14 and
   168 MtCO2 in 2003–2012 and a sink of 51–74 MtCO2 a year from 2015; the bookkeeping models give 0–4 MtCO2 a year.
 
 ```{r flags}
 hub_flag <- c("GNB", "MDG", "MLI", "MYS", "NAM", "NER", "SLB", "URY")
 inv$landuse_flag <- NA_character_
-inv$landuse_flag[inv$iso3 %in% hub_flag] <- "Forest sink classed as implausible in the LULUCF Data Hub v4.1.0 read-me"
+inv$landuse_flag[inv$iso3 %in% hub_flag] <-
+  "Forest sink above 10 tCO2 per hectare per year over more than 1 Mha (LULUCF Data Hub v4.1.0 read-me, Table 5)"
 inv$landuse_flag[inv$iso3 == "BWA"] <- "Source of about 150 MtCO2 a year carried back to 1990; sink from 2015"
 inv |> filter(year %in% c(1990, 2000, 2010, 2015, 2025), !is.na(landuse_flag)) |>
   select(iso3, year, mtco2) |> tidyr::pivot_wider(names_from = year, values_from = mtco2)

@@ -3,7 +3,7 @@
 #' With the capability modifier every population count below is weighted by F(the country's GDP per person) (Pelz et
 #' al. 2025); otherwise the weight is 1.
 #'
-#' Window with the IPCC budget (`end = "budget"`, net CO2 only):
+#' Window with the remaining budget (`end = "budget"`, net CO2 only):
 #' share = the country's person-years from `start` to `pop_end` / the world's (Fanning & Hickel 2023);
 #' fair = share x (global emissions from `start` to `data_end` + the remaining budget for countries);
 #' remaining = fair - the country's emissions from `start` to `data_end`.

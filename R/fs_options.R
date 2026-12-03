@@ -22,11 +22,11 @@
 #' @param budget `"within"` (cumulative net CO2 never exceeds the budget) or `"overshoot"` (the cumulative amounts
 #'   of IPCC AR6 WGIII category C2, with `budget_source = "ar6"` at 1.5 C only: the median amount from 2020 to net
 #'   zero CO2 as the peak, then net-negative CO2 down to the median amount from 2020 to 2100).
-#' @param overshoot_category IPCC AR6 WGIII category of the overshoot amounts: `"C2"` (limit warming to 1.5 C, more
-#'   than 50 %, after a high overshoot).
+#' @param overshoot_category IPCC AR6 WGIII category of the overshoot amounts: `"C2"` (return warming to 1.5 C,
+#'   more than 50 %, after a high overshoot).
 #' @param budget_source Remaining carbon budget at 50 % likelihood: `"igcc2025"` (Indicators of Global Climate
-#'   Change 2025, Forster et al. 2026, Table 8, from 1 January 2026; an annual update by AR6 authors with the AR6
-#'   methods, not an IPCC assessment) or `"ar6"` (IPCC AR6 WGI Table 5.8, from 1 January 2020, less the global net CO2
+#'   Change 2025, Forster et al. 2026, Table 8, from 1 January 2026; an annual update that applies the AR6 methods,
+#'   not an IPCC assessment) or `"ar6"` (IPCC AR6 WGI Table 5.8, from 1 January 2020, less the global net CO2
 #'   of 2020 to `data_end`).
 #' @param data_end Latest year of the historical data.
 #' @param landuse Land-use accounting for the net bases: `"inventory"` (national greenhouse gas inventories, from

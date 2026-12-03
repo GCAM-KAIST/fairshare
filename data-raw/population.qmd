@@ -85,20 +85,27 @@ area's population is counted with that country in that year.
 
 - All years: the Global Carbon Project fossil CO2 dataset (2026v11, methodology note, section 2.4) includes
   Western Sahara's emissions in Morocco's, Monaco's in France's and the Holy See's in Italy's.
-- From 1990, when the series of the USA, the United Kingdom and France follow their national inventories
-  (methodology note, sections 2.1, 2.2.10 and 2.2.18): the US inventory covers Puerto Rico, Guam, the US Virgin
-  Islands, American Samoa and the Northern Mariana Islands; the UK series (the `GBK` reporting) covers Jersey,
-  Guernsey and the Isle of Man; France's (Kyoto Protocol boundary) covers the EU overseas departments and
-  Saint-Martin. None of these has a fossil CO2 series of its own from 1990 (the departments' own series are dropped
-  from 1990, see `co2_fossil.qmd`).
+- All years: the French overseas departments (Guadeloupe, Martinique, Réunion, French Guiana, Mayotte) and
+  Saint-Martin with France. From 1990 France's series follows its inventory with the Kyoto Protocol boundary, which
+  includes them (methodology note, sections 2.1 and 2.2.18; the departments' own series are dropped from 1990, see
+  `co2_fossil.qmd`); before 1990 the departments' own series are added to France's, so that they are counted
+  with France in every window.
+- From 1990, when the series of the USA and the United Kingdom follow their national inventories: the US inventory
+  includes fuel consumption in the US territories (US EPA, Inventory of U.S. Greenhouse Gas Emissions and Sinks,
+  executive summary,
+  https://www.epa.gov/sites/production/files/2021-04/documents/us-ghg-inventory-2021-chapter-executive-summary.pdf):
+  Puerto Rico, Guam, the US Virgin Islands, American Samoa and the Northern Mariana Islands; the UK series (the
+  `GBK` reporting, methodology note section 2.1) covers Jersey, Guernsey and the Isle of Man. None of these has a
+  fossil CO2 series of its own.
 - Before 2000: Kosovo, whose own fossil CO2 series starts in 2000, with Serbia.
 
-Country names are those of UN World Population Prospects 2024, except that `TWN` is named Taiwan.
+Country names are those of UN World Population Prospects 2024; Taiwan (`TWN`) is named Taiwan.
 
 ```{r territories}
-merge_into <- c(ESH = "MAR", MCO = "FRA", VAT = "ITA")
+merge_into <- c(ESH = "MAR", MCO = "FRA", VAT = "ITA", GLP = "FRA", MTQ = "FRA", REU = "FRA", GUF = "FRA",
+                MYT = "FRA", MAF = "FRA")
 from_1990 <- c(PRI = "USA", GUM = "USA", VIR = "USA", ASM = "USA", MNP = "USA", JEY = "GBR", GGY = "GBR",
-               IMN = "GBR", GLP = "FRA", MTQ = "FRA", REU = "FRA", GUF = "FRA", MYT = "FRA", MAF = "FRA")
+               IMN = "GBR")
 pop$iso3_emissions <- ifelse(pop$iso3 %in% names(merge_into), merge_into[pop$iso3], pop$iso3)
 pop$iso3_emissions <- ifelse(pop$iso3 %in% names(from_1990) & pop$year >= 1990, from_1990[pop$iso3],
                              pop$iso3_emissions)

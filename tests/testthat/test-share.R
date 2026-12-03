@@ -33,6 +33,8 @@ test_that("inventory land use lowers the budget by the land-use gap, kept for 20
   expect_equal(b$inventory_adjustment, sum(yearly))
   expect_equal(b$inventory_adjustment, gap * 17.5)
   expect_equal(b$remaining, 130 - gap * 17.5)
+  # aviation and shipping keep their share of the bookkeeping budget; the land-use adjustment is the countries'
+  expect_equal(b$remaining_countries, 130 * (1 - b$bunker_share) - gap * 17.5)
   b2 <- fs_budget(fs_options(warming = 1.5, landuse_gap_end = 2040), d)
   expect_equal(b2$inventory_adjustment, gap * (1 + sum((2040 - 2027:2040) / 14)))
   r <- fs_share(o, d)
@@ -214,7 +216,7 @@ test_that("the translation table interpolates between the columns", {
   expect_equal(ti$label[ti$ref_warming == 2.0 & ti$warming == 1.5], "below 10 %")
 })
 
-# a synthetic fs_share() result for the path rule
+# a synthetic fs_share() result for the allocation rule
 fake_res <- function(e0, r, pop = 1000) {
   res <- data.frame(iso3 = paste0("C", seq_along(e0)), country = "x", emitted_last = e0, remaining = r,
                     population = pop, stringsAsFactors = FALSE)
@@ -222,73 +224,75 @@ fake_res <- function(e0, r, pop = 1000) {
   attr(res, "budget") <- list(remaining_countries = sum(r) / 1000)
   res
 }
-kd <- log(100) / 5
-w_t <- function(t) ifelse(t <= 2030, (exp(-kd * (t - 2025)) - exp(-kd * 5)) / (1 - exp(-kd * 5)), 0)
-big_w <- sum(w_t(2026:2030))
+yrs <- 2026:2100
 
-test_that("a decline path is exponential and its yearly values from 2026 add up to the remaining allocation", {
-  res <- fake_res(e0 = c(100, 50), r = c(5000, 200))
-  tg <- fs_targets(res, years = 2026:2100)
-  for (i in 1:2) {
-    x <- tg[tg$iso3 == res$iso3[i], ]
-    k <- log(1 + res$emitted_last[i] / res$remaining[i])
-    expect_equal(x$status[1], "decline")
-    expect_equal(x$target, res$emitted_last[i] * exp(-k * (2026:2100 - 2025)))
-    # the yearly values from 2026 on add up to R exactly
-    expect_equal(res$emitted_last[i] * exp(-k) / (1 - exp(-k)), res$remaining[i])
-    expect_equal(sum(x$target) + res$remaining[i] * x$after_last_pct[1] / 100, res$remaining[i])
-    expect_equal(x$rate_pct_per_year[1], 100 * (1 - exp(-k)))
-    expect_equal(x$deficit[1], 0)
+test_that("a negative remaining allocation is spread evenly over 2026-2100", {
+  tg <- fs_targets(fake_res(e0 = c(100, -20), r = c(-1500, -300), pop = 500), years = yrs)
+  for (k in c("C1", "C2")) {
+    x <- tg[tg$iso3 == k, ]
+    r <- c(C1 = -1500, C2 = -300)[[k]]
+    expect_equal(x$status[1], "negative")
+    expect_equal(x$target, rep(r / 75, 75))
+    expect_equal(x$floor[1], r / 75)
+    expect_equal(x$floor_t_per_capita[1], r / 75 / 500 * 1000)
+    expect_equal(x$deficit[1], -r)
   }
-  expect_equal(sort(unique(fs_targets(res)$year)), c(2026, seq(2030, 2100, 5)))
 })
 
-test_that("a floor path reaches its constant level in 2030 and adds up to the remaining allocation by 2100", {
-  res <- fake_res(e0 = c(100, 100, -20, -20), r = c(-2000, 0.5 * big_w * 100, 3000, -500), pop = 500)
-  tg <- fs_targets(res, years = 2026:2100)
-  for (i in seq_len(nrow(res))) {
-    x <- tg[tg$iso3 == res$iso3[i], ]
-    expect_equal(x$status[1], "floor")
-    L <- (res$remaining[i] - res$emitted_last[i] * big_w) / (75 - big_w)
-    expect_equal(x$floor[1], L)
-    expect_equal(x$target, L + (res$emitted_last[i] - L) * w_t(2026:2100))
-    expect_equal(sum(x$target), res$remaining[i])
-    expect_equal(x$target[x$year >= 2030], rep(L, 71))
-    expect_equal(x$deficit[1], -sum(pmin(x$target, 0)))
-    expect_equal(x$floor_t_per_capita[1], L / 500 * 1000)
+test_that("a small positive allocation falls in a straight line from the 2025 level to zero when it runs out", {
+  tg <- fs_targets(fake_res(e0 = c(100, 100), r = c(500, 30)), years = yrs)
+  for (k in c("C1", "C2")) {
+    x <- tg[tg$iso3 == k, ]
+    r <- c(C1 = 500, C2 = 30)[[k]]
+    expect_equal(x$status[1], "decreasing")
+    expect_equal(sum(x$target), r)
+    expect_true(all(x$target >= 0))
+    pos <- x$target[x$target > 0]
+    # a straight line through the 2025 level: equal steps
+    expect_equal(diff(c(100, pos)), rep(pos[1] - 100, length(pos)))
+    expect_true(all(x$target[(length(pos) + 1):75] == 0))
   }
-  # a small positive allocation gives a negative floor; a positive one with negative 2025 emissions a positive level
-  f <- tapply(tg$floor, tg$iso3, `[`, 1)
-  expect_lt(f[["C2"]], 0)
-  expect_gt(f[["C3"]], 0)
 })
 
-test_that("the switch between the two path shapes is continuous", {
-  e0 <- 100
-  at <- big_w * e0
-  tg <- fs_targets(fake_res(e0 = c(e0, e0), r = c(at * (1 - 1e-9), at * (1 + 1e-9))), years = 2026:2100)
-  a <- tg[tg$iso3 == "C1", ]
-  b <- tg[tg$iso3 == "C2", ]
-  expect_equal(a$status[1], "floor")
-  expect_equal(b$status[1], "decline")
-  expect_equal(a$floor[1], 0, tolerance = 1e-6)
-  # both are at zero (or close) by 2030 and spend the same total
-  expect_lt(abs(b$target[b$year == 2030]), 0.01 * e0)
-  expect_lt(abs(a$target[1] - b$target[1]) / e0, 0.02)
+test_that("a larger allocation falls or rises in a straight line to the 2100 level that spends it", {
+  tg <- fs_targets(fake_res(e0 = c(100, 100, -20), r = c(5000, 9000, 3000)), years = yrs)
+  x1 <- tg[tg$iso3 == "C1", ]
+  x2 <- tg[tg$iso3 == "C2", ]
+  x3 <- tg[tg$iso3 == "C3", ]
+  expect_equal(x1$status[1], "decreasing")
+  expect_equal(x2$status[1], "increasing")
+  expect_equal(x3$status[1], "increasing")
+  for (x in list(list(x1, 100, 5000), list(x2, 100, 9000), list(x3, -20, 3000))) {
+    e0 <- x[[2]]; r <- x[[3]]
+    end <- e0 + 2 * (r - 75 * e0) / 76
+    expect_equal(x[[1]]$target, e0 + (end - e0) * (1:75) / 75)
+    expect_equal(sum(x[[1]]$target), r)
+  }
+  expect_lt(x1$target[75], 100)
+  expect_gt(x2$target[75], 100)
+})
+
+test_that("the three shapes meet at their boundaries", {
+  tg <- fs_targets(fake_res(e0 = rep(100, 4), r = c(37 * 100 * (1 - 1e-9), 37 * 100 * (1 + 1e-9),
+                                                     7500 * (1 - 1e-9), 7500)), years = yrs)
+  a <- tg$target[tg$iso3 == "C1"]; b <- tg$target[tg$iso3 == "C2"]
+  expect_lt(max(abs(a - b)), 1e-4)
+  expect_equal(tg$target[tg$iso3 == "C4"], rep(100, 75))
+  expect_lt(max(abs(tg$target[tg$iso3 == "C3"] - 100)), 1e-4)
+  expect_equal(unique(tg$status[tg$iso3 == "C4"]), "increasing")
+  expect_equal(fs_targets(fake_res(e0 = 100, r = 0), years = yrs)$status[1], "negative")
+  expect_equal(sort(unique(fs_targets(fake_res(e0 = 100, r = 100))$year)), c(2026, seq(2030, 2100, 5)))
   expect_error(fs_targets(fs_share(fs_options(gas = "gross_co2", start = 2018, end = 2025), toy_data())),
                "budget window")
 })
 
-test_that("every country of a real-shaped result gets a path that adds up", {
+test_that("every country of a real-shaped result gets allocations that add up", {
   d <- toy_data()
   r <- fs_share(fs_options(warming = 1.5, start = 2018, landuse = "bookkeeping"), d)
-  tg <- fs_targets(r, years = 2026:2100)
+  tg <- fs_targets(r, years = yrs)
   expect_false(anyNA(tg$status))
-  for (i in seq_len(nrow(r))) {
-    x <- tg[tg$iso3 == r$iso3[i], ]
-    tail <- if (x$status[1] == "decline") r$remaining[i] * x$after_last_pct[1] / 100 else 0
-    expect_equal(sum(x$target) + tail, r$remaining[i])
-  }
+  expect_true(all(tg$status %in% c("negative", "decreasing", "increasing")))
+  for (i in seq_len(nrow(r))) expect_equal(sum(tg$target[tg$iso3 == r$iso3[i]]), r$remaining[i])
 })
 
 test_that("capability weights person-years by F(GDP per person)", {

@@ -2,12 +2,14 @@
 
 National allocations of the remaining carbon budget, for every country, from public data.
 
-One rule, equal cumulative per capita shares of the remaining carbon budget at 50 % likelihood, with windows from
-1850; modifiers (so far capability) adjust it. "Fair share" is the name of the allocation under this stated rule;
-the results are arithmetic consequences of the rule and the options, and the yearly paths are illustrations, not
-proposed national pathways.
+One rule, equal cumulative per capita shares of the remaining carbon budget at 50 % likelihood, with windows
+starting in any year from 1850 (default 1990); modifiers (so far capability) adjust it. "Fair share" is the name of
+the allocation under this stated rule; the results are arithmetic consequences of the rule and the options, and the
+yearly allocations are illustrations, not proposed national pathways.
 
 ## Setup
+
+The repository is private (GCAM-KAIST organisation). Rendering the report takes about ten minutes.
 
 R 4.4 with the packages `pkgload`, `dplyr`, `readr`, `readxl`, `tidyr`, `digest`, `ggplot2`, `knitr` and
 `testthat`, and the Quarto CLI (https://quarto.org) for the notebooks and the report:
@@ -29,14 +31,18 @@ fs_share(fs_options(gas = "net_ghg", end = 2025), d)         # past window 1990-
 fs_share(fs_options(single_year = 2035), d)                  # population shares of one year
 fs_share(fs_options(modifiers = "capability"), d)           # capability modifier (Pelz et al. 2025)
 fs_translate(d$igcc)                                         # likelihood translation table
-fs_targets(fs_share(fs_options(), d))                       # yearly paths (2026 and every fifth year)
+fs_targets(fs_share(fs_options(), d))                       # yearly allocations (2026 and every fifth year)
 res <- fs_run(data = d)                                      # every country, default option grid
 testthat::test_local()                                       # tests
 ```
 
+The default option grid of `fs_run()`: net CO2 for every warming level from 1990 (IGCC 2025 and IPCC AR6, each on
+both land-use bases) and from 1850 (bookkeeping), the C2 overshoot on both land-use bases, and past windows 1990–2025
+and 1850–2025 for the four gas bases.
+
 The report: `quarto render reports/fair_shares.qmd` (set `QUARTO_R` to `Rscript.exe` of R 4.4 if needed). It also
-writes `reports/fair_shares.csv.gz` (every country for the default option grid of `fs_run()`) and
-`reports/fair_share_targets.csv.gz` (the paths for every warming level with the default options).
+writes `reports/fair_shares.csv.gz` (every country for the default option grid) and
+`reports/fair_share_targets.csv.gz` (the yearly allocations for every warming level with the default options).
 
 ## Options (`fs_options()`)
 
@@ -69,37 +75,43 @@ Only `net_co2` has a remaining carbon budget; the other gas bases take past wind
 - Allocation (`fair`) = share × (the countries' emissions from `start` to 2025 + the remaining budget for countries).
 - Remaining (`remaining`) = allocation − the country's emissions from `start` to 2025. Negative: the country's
   emissions from `start` to 2025 exceed its allocation.
-- Debt (`debt`) = the country's emissions from `start` to 2025 − share × the countries' emissions over those years,
-  so that remaining = share × the remaining budget for countries − debt. Positive: emissions above the country's
-  share of past emissions.
+- Emissions minus allocation from `start` to 2025 (`debt`) = the country's emissions over those years − share × the
+  countries' emissions over those years, so that remaining = share × the remaining budget for countries − `debt`.
+  Positive: emissions above the country's share of past emissions. The share uses person-years to `pop_end`.
 - Budget: IGCC 2025 (Forster et al. 2026, https://doi.org/10.5194/essd-18-3889-2026, Table 8) at 50 %, from
-  1 January 2026; or IPCC AR6 WGI Table 5.8 from 2020 less the global net CO2 of 2020–2025 (bookkeeping land use).
-  International aviation and shipping keep their 2025 share of global fossil CO2. The likelihoods cover the TCRE
-  uncertainty only.
-- Inventory land use: the budget is lowered by the gap between bookkeeping and inventory land-use CO2, kept at its
-  2025 level for 2026 and falling linearly to zero in `landuse_gap_end` (Gidden et al. 2023,
-  https://doi.org/10.1038/s41586-023-06724-y). At 1.5 °C with IGCC 2025 this leaves a negative budget.
-- Yearly paths (`fs_targets()`), which add up exactly to the remaining allocation R from 2026:
-  - `decline` (R at least the emissions of the transition below): E(t) = E2025 × exp(−r (t − 2025)) with
-    r = ln(1 + E2025 / R); part of R falls after 2100 (`after_last_pct`);
-  - `floor` (all other countries): emissions move exponentially from E2025 to a constant level L, reached in 2030
-    and held to 2100, with L set so that the emissions of 2026–2100 add up to R. L < 0: net removals or acquired
-    allowances; L > 0 (net CO2 at or below zero in 2025): the yearly emissions the allocation allows.
-  The paths add up to the budget only if negative values are net removals within the country; they are not caps for
-  model runs with trading.
+  1 January 2026, an annual update that applies the AR6 methods; or IPCC AR6 WGI Table 5.8 from 2020 less the global
+  net CO2 of 2020–2025 (bookkeeping land use). International aviation and shipping keep their 2025 share of global
+  fossil CO2 of the budget on the bookkeeping basis. The likelihoods cover the TCRE uncertainty only.
+- Inventory land use: the countries' budget is lowered by the gap between bookkeeping and inventory land-use CO2,
+  kept at its 2025 level (8.9 GtCO2) for 2026 and falling linearly to zero in `landuse_gap_end`; the shape and the
+  years approximate Gidden et al. 2023 (https://doi.org/10.1038/s41586-023-06724-y). At 1.5 °C this gives −26 GtCO2
+  in all and −30 GtCO2 for countries from 2026 on the inventory basis (130 GtCO2 on the bookkeeping basis on which
+  IGCC 2025 is defined); +19 to −70 GtCO2 in all if the gap closes in 2050 to 2070, and zero if it closes in 2054.
+  A negative value does not mean that the IGCC 2025 budget is used up: net CO2 as reported in national inventories
+  would have to add up to less than zero, because inventories count about 8.9 GtCO2 a year more land sink.
+- Yearly allocations (`fs_targets()`), which add up exactly to the remaining allocation R over 2026–2100:
+  - `negative` (R ≤ 0): R / 75 every year;
+  - `decreasing` (0 < R < 75 years of 2025 emissions): a straight line from the 2025 level down to zero in the year
+    R runs out, or, if R lasts longer than a line to zero in 2100, down to the 2100 level that spends R;
+  - `increasing` (R ≥ 75 years of 2025 emissions, including countries with net CO2 at or below zero in 2025 and
+    R > 0): a straight line from the 2025 level up to the 2100 level that spends R; what is not emitted can be sold.
+  Negative amounts add up to the budget only as net removals within the country or as allowances acquired from
+  countries with an increasing allocation.
 - Overshoot (IPCC AR6, 1.5 °C): the AR6 WGIII category C2 medians from 2020, 720 GtCO2 to net zero (peak) and
   400 GtCO2 to 2100 (end); each country gets its share of the 320 GtCO2 between them before the peak and removes it
   by 2100.
 - Coverage: 214 countries and areas in the default window. Western Sahara, Monaco and the Holy See are counted with
-  Morocco, France and Italy; from 1990 the US territories, Jersey, Guernsey and the Isle of Man, and the French
-  overseas departments and Saint-Martin with the USA, the United Kingdom and France, whose emission series follow
-  national inventories that include them (fossil CO2 methodology note, sections 2.1, 2.2.10 and 2.2.18); Kosovo
-  before 2000 with Serbia. Areas with no emission series of their own and not in these lists are left out.
+  Morocco, France and Italy, and the French overseas departments and Saint-Martin with France, in every year (France's
+  series follows its inventory with the Kyoto Protocol boundary from 1990; fossil CO2 methodology note, sections 2.1
+  and 2.2.18); from 1990 the US territories with the USA (the US inventory includes their fuel consumption) and
+  Jersey, Guernsey and the Isle of Man with the United Kingdom (the `GBK` reporting, section 2.1); Kosovo before 2000
+  with Serbia. Areas with no emission series of their own and not in these lists are left out.
 - Data notes: before 1992 the fossil CO2 source splits former states (USSR, Yugoslavia, Czechoslovakia and others)
   into today's countries and calls USSR values before 1985 tentative. National-inventory land use is gap-filled by
-  the LULUCF Data Hub; `landuse_flag` marks the eight countries whose forest sinks its read-me classes as implausible,
-  and Botswana. Covered areas without an inventory series (among them Taiwan, Hong Kong, Macao and Kosovo) count zero
-  land use. Country names follow UN World Population Prospects 2024, except Taiwan.
+  the LULUCF Data Hub; `landuse_flag` marks the eight countries whose reported forest sink its read-me flags (above
+  10 tCO2 per hectare per year over more than 1 Mha), and Botswana. Covered areas without an inventory series (among
+  them Taiwan, Hong Kong, Macao and Kosovo) count zero land use. Country names follow UN World Population Prospects
+  2024; Taiwan is named Taiwan.
 
 ## Output columns (`fs_share()`)
 
@@ -109,9 +121,9 @@ Only `net_co2` has a remaining carbon budget; the other gas bases take past wind
 `removal` and `fair_peak`; with the capability modifier also `gdp_per_capita` and `capability_weight`. Emissions in
 MtCO2 (MtCO2e for the GHG bases).
 
-`fs_targets()`: `iso3`, `country`, `year`, `target` (MtCO2 per year), `change_pct` (against 2025),
-`rate_pct_per_year` (`decline`: yearly decline), `floor` (L, MtCO2 per year) and `floor_t_per_capita`, `status`
-(`decline`, `floor`), `deficit` (MtCO2: minus the sum of the negative yearly values to 2100), `after_last_pct`.
+`fs_targets()`: `iso3`, `country`, `year`, `target` (yearly allocation, MtCO2), `change_pct` (against 2025),
+`floor` (`negative`: R / 75, MtCO2 per year) and `floor_t_per_capita`, `status` (`negative`, `decreasing`,
+`increasing`), `deficit` (MtCO2: minus the sum of the negative yearly amounts to 2100).
 
 ## Data
 

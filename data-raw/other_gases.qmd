@@ -55,7 +55,7 @@ long <- sel |>
 og <- long |>
   tidyr::pivot_wider(names_from = entity, values_from = gg) |>
   transmute(iso3 = area, year, mtco2e = (`KYOTOGHG (AR6GWP100)` - CO2) / 1000) |>
-  filter(nchar(iso3) == 3, !is.na(mtco2e)) |>
+  filter(nchar(iso3) == 3, !is.na(mtco2e), !iso3 %in% c("LDC", "ATA")) |>
   mutate(iso3 = ifelse(iso3 == "ANT", "CUW", iso3)) |>
   arrange(iso3, year)
 # the former Netherlands Antilles (ANT) has one series here and none for Curaçao, Bonaire or Sint Maarten;
