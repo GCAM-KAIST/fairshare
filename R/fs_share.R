@@ -1,6 +1,6 @@
-#' Fair shares for every country: equal per capita or capability
+#' Fair shares for every country: equal cumulative per capita, with modifiers
 #'
-#' With `rule = "capability"` every population count below is weighted by F(the country's GDP per person) (Pelz et
+#' With the capability modifier every population count below is weighted by F(the country's GDP per person) (Pelz et
 #' al. 2025); otherwise the weight is 1.
 #'
 #' Window with the IPCC budget (`end = "budget"`, net CO2 only):
@@ -13,13 +13,14 @@
 #' sum over past years of [country emissions - global emissions x population share in that year].
 #' "Global" means the sum over the countries covered; international bunkers are outside it.
 #' `years_left` (remaining / emissions in `data_end`) is given for budget windows only; `emitted_last` is the
-#' country's emissions in `data_end` (NA when the window ends before it).
+#' country's emissions in `data_end` (NA when the window ends before it); `population` is its population in
+#' `data_end`, thousand persons.
 #'
 #' @param opts An `fs_options` object.
 #' @param data The list from `fs_data()`.
 #' @return A data frame, one row per country: `iso3`, `country`, `share`, `fair`, `emitted`, `remaining`,
 #'   `remaining_t_per_capita`, `years_left`, `emitted_last`, `debt`, for `budget = "overshoot"` also `fair_peak` and
-#'   `removal`, and for `rule = "capability"` also `gdp_per_capita` (the average used) and `capability_weight`.
+#'   `removal`, and with the capability modifier also `gdp_per_capita` (the average used) and `capability_weight`.
 #'   Emissions in MtCO2 (MtCO2e for the GHG bases). Attributes: `options`, `budget`, `world_total`, `coverage`.
 fs_share <- function(opts, data) {
   stopifnot(inherits(opts, "fs_options"))
@@ -87,7 +88,7 @@ fs_share <- function(opts, data) {
   # over total population in gdp_years (Pelz et al. 2025); countries without GDP data get the world average
   x <- stats::setNames(rep(1, length(iso)), iso)
   ybar <- stats::setNames(rep(NA_real_, length(iso)), iso)
-  if (identical(opts$rule, "capability")) {
+  if ("capability" %in% opts$modifiers) {
     col <- if (opts$gdp_basis == "mer") "gdppc_mer" else "gdppc_ppp"
     gy <- opts$gdp_years[1]:opts$gdp_years[2]
     g <- data$gdp[data$gdp$iso3 %in% iso & data$gdp$year %in% gy & !is.na(data$gdp[[col]]), c("iso3", "year", col)]
@@ -157,6 +158,7 @@ fs_share <- function(opts, data) {
     years_left = if (!is.null(budget)) ifelse(!is.na(e_last) & e_last > 0, as.numeric(remaining) / e_last, NA_real_)
                  else NA_real_,
     emitted_last = as.numeric(e_last),
+    population = as.numeric(pop_last),
     debt = as.numeric(debt[iso]),
     stringsAsFactors = FALSE
   )
@@ -164,7 +166,7 @@ fs_share <- function(opts, data) {
     out$removal <- out$share * 1000 * budget$overshoot_countries
     out$fair_peak <- out$fair + out$removal
   }
-  if (identical(opts$rule, "capability")) {
+  if ("capability" %in% opts$modifiers) {
     out$gdp_per_capita <- as.numeric(ybar[iso])
     out$capability_weight <- as.numeric(x[iso])
   }

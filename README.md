@@ -2,8 +2,8 @@
 
 National fair shares of the IPCC remaining carbon budget, for every country, from public data.
 
-Equal per capita or capability-weighted shares of the IPCC AR6 remaining carbon budget at 50 % likelihood, with
-windows from 1850.
+One rule, equal cumulative per capita shares of the IPCC AR6 remaining carbon budget at 50 % likelihood, with
+windows from 1850; modifiers (so far capability) adjust it.
 
 Before 1992 the fossil CO2 source splits former states (USSR, Yugoslavia, Czechoslovakia and others) into today's
 countries by their shares in the first year after the split, and calls USSR values before 1985 tentative.
@@ -18,9 +18,9 @@ fs_share(fs_options(), d)                                   # net CO2 (inventory
 fs_share(fs_options(warming = 2.0, budget = "overshoot"), d) # overshoot and return by 2100
 fs_share(fs_options(gas = "net_ghg", end = 2025), d)         # past window 1990-2025 only
 fs_share(fs_options(single_year = 2035), d)                  # population shares of one year
-fs_share(fs_options(rule = "capability"), d)                # capability (Pelz et al. 2025)
+fs_share(fs_options(modifiers = "capability"), d)           # capability modifier (Pelz et al. 2025)
 fs_translate(d$rcb)                                          # likelihood translation table
-fs_targets(fs_share(fs_options(), d))                       # five-yearly targets, exponential decline
+fs_targets(fs_share(fs_options(), d))                       # five-yearly targets
 res <- fs_run(data = d)                                      # every country, default option grid
 ```
 
@@ -28,7 +28,8 @@ res <- fs_run(data = d)                                      # every country, de
 
 | Option | Values | Default |
 |---|---|---|
-| `rule` | `equal_per_capita` or `capability` | `equal_per_capita` |
+| `rule` | `equal_per_capita`: equal cumulative per capita, the only rule | `equal_per_capita` |
+| `modifiers` | adjustments of the rule: `capability` | none |
 | `gas` | `net_co2`, `gross_co2`, `net_ghg`, `gross_ghg` | `net_co2` |
 | `warming` | 1.5, 1.6, …, 2.0 (°C above 1850–1900; likelihood fixed at 50 %) | 1.5 |
 | `start` | first year of the window, 1850 or later | 1990 |
@@ -46,7 +47,7 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 
 ## Method
 
-- Share = the country's person-years in the window / the world's. With `rule = "capability"` (Pelz et al. 2025,
+- Share = the country's person-years in the window / the world's. With the capability modifier (Pelz et al. 2025,
   https://doi.org/10.1088/1748-9326/ada45f, supplement eq. 2) each country's person-years are weighted by F(its GDP
   per person); countries without GDP data get the world average.
 - Fair = share × (the countries' emissions from `start` to 2025 + the remaining budget for countries).
@@ -56,9 +57,14 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
   and shipping keep their 2025 share.
 - Inventory land use: the IPCC gives the budget comparable with national inventories as 170 GtCO2 lower (AR6
   WGIII Chapter 7, Cross-Chapter Box 6); land use from 2020 is then counted on the inventory basis.
-- Five-yearly targets (`fs_targets()`): emissions decline exponentially from their 2025 level, E(t) = E2025 × exp(−k (t − 2025)),
-  with k = E2025 / remaining, so that emissions from 2026 on add up to the remaining fair share. With no remaining
-  fair share the targets are zero and the shortfall is the amount to buy or remove.
+- Five-yearly targets (`fs_targets()`):
+  - remaining fair share R > 0: emissions decline exponentially from their 2025 level,
+    E(t) = E2025 × exp(−k (t − 2025)), with k = E2025 / R, so that emissions from 2026 on add up to R;
+  - R ≤ 0 (debt): emissions move exponentially from the 2025 level to a constant floor L, 99 % of the way by 2030,
+    E(t) = L + (E2025 − L) × exp(−k (t − 2025)); L is set so that emissions from 2026 to 2100 add up to R, so the debt
+    (including what is still emitted on the way down) is paid in equal yearly amounts over 2030–2100. L is negative:
+    net removals or bought allowances;
+  - R > 0 with 2025 emissions at or below zero: no target.
 - Overshoot: the peak is higher by the IPCC AR6 WGIII net-negative CO2 after net zero (C2: 360 GtCO2, C1: 220 GtCO2),
   less the bunkers' share; each country gets its share of it before the peak and removes it again by 2100.
 - Coverage: 219 countries. Western Sahara, Monaco and the Holy See are counted with Morocco, France and Italy, as in
@@ -69,13 +75,13 @@ Only `net_co2` has an IPCC budget; the other gas bases take past windows and sin
 ## Output columns (`fs_share()`)
 
 `iso3`, `country`, `share`, `fair`, `emitted`, `remaining`, `remaining_t_per_capita` (2025 population),
-`years_left` (remaining / 2025 emissions; budget windows only), `emitted_last` (2025 emissions), `debt`; with
-overshoot also `removal` and
-`fair_peak`; with capability also `gdp_per_capita` and `capability_weight`. Emissions in MtCO2 (MtCO2e for the
-GHG bases).
+`years_left` (remaining / 2025 emissions; budget windows only), `emitted_last` (2025 emissions), `population`
+(2025, thousand persons), `debt`; with overshoot also `removal` and `fair_peak`; with the capability modifier also
+`gdp_per_capita` and `capability_weight`. Emissions in MtCO2 (MtCO2e for the GHG bases).
 
 `fs_targets()`: `iso3`, `country`, `year`, `target` (MtCO2 per year), `change_pct` (against 2025),
-`rate_pct_per_year`, `status` (`decline`, `used up`, `no positive emissions`), `to_buy` (MtCO2), `after_last_pct`.
+`rate_pct_per_year`, `floor` (MtCO2 per year) and `floor_t_per_capita` (debt countries), `status` (`decline`, `debt`,
+`no positive emissions`), `to_buy` (MtCO2), `after_last_pct`.
 
 ## Data
 

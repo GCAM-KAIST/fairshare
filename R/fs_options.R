@@ -3,9 +3,11 @@
 #' The likelihood of the IPCC budget is fixed at 50 %; `fs_translate()` gives the likelihood at which the same
 #' budget holds for another warming level.
 #'
-#' @param rule Allocation rule: `"equal_per_capita"`, or `"capability"` (Pelz et al. 2025, Environ. Res. Lett. 20,
-#'   024012, supplement eq. 2: each country's person-years are weighted by F(its GDP per person), so the share falls
-#'   as GDP per person rises).
+#' @param rule The allocation rule: `"equal_per_capita"`, equal cumulative per capita (shares of person-years in the
+#'   window). It is the only rule; modifiers adjust it.
+#' @param modifiers Modifiers of the rule, none by default. `"capability"` (Pelz et al. 2025, Environ. Res. Lett. 20,
+#'   024012, supplement eq. 2): each country's person-years are weighted by F(its GDP per person), so its share falls
+#'   as GDP per person rises.
 #' @param gas Gas basis: `"net_co2"` (fossil, industry and land-use CO2), `"gross_co2"` (without land use),
 #'   `"net_ghg"`, `"gross_ghg"` (CO2 plus CH4, N2O and F-gases, AR6 GWP100). Only `"net_co2"` has an IPCC budget,
 #'   so the other bases take past windows and single past years only.
@@ -24,18 +26,22 @@
 #' @param landuse Land-use accounting for the net bases: `"inventory"` (national greenhouse gas inventories, from
 #'   1990; the budget is then 170 GtCO2 lower, as in IPCC AR6 WGIII Cross-Chapter Box 6) or `"bookkeeping"` (the
 #'   models behind the IPCC budgets; needed for net-basis windows or years before 1990). Ignored for the gross bases.
-#' @param capability_fn For `rule = "capability"`, the weight F of GDP per person y: `"inv_sqrt"` (1/sqrt(y), the
+#' @param capability_fn For the capability modifier, the weight F of GDP per person y: `"inv_sqrt"` (1/sqrt(y), the
 #'   published choice), `"inv"` (1/y) or `"inv_asinh"` (1/asinh(y), y in US$).
-#' @param gdp_basis For `rule = "capability"`: `"mer"` (market exchange rates, constant 2015 US$, the published
+#' @param gdp_basis For the capability modifier: `"mer"` (market exchange rates, constant 2015 US$, the published
 #'   choice) or `"ppp"` (purchasing-power parity, constant 2021 international $).
-#' @param gdp_years For `rule = "capability"`: first and last year of the GDP per person average (published:
+#' @param gdp_years For the capability modifier: first and last year of the GDP per person average (published:
 #'   1990-2019); the average is total GDP over total population.
 #' @return A list of class `fs_options`.
 fs_options <- function(rule = "equal_per_capita", gas = "net_co2", warming = 1.5, start = 1990, end = "budget",
                        pop_end = 2050, single_year = NULL, budget = "within", overshoot_category = "C2",
-                       data_end = 2025, landuse = "inventory", capability_fn = "inv_sqrt", gdp_basis = "mer",
-                       gdp_years = c(1990, 2019)) {
-  rule <- match.arg(rule, c("equal_per_capita", "capability"))
+                       data_end = 2025, landuse = "inventory", modifiers = character(0), capability_fn = "inv_sqrt",
+                       gdp_basis = "mer", gdp_years = c(1990, 2019)) {
+  rule <- match.arg(rule, "equal_per_capita")
+  modifiers <- unique(as.character(modifiers))
+  if (length(setdiff(modifiers, "capability"))) {
+    stop("unknown modifier: ", paste(setdiff(modifiers, "capability"), collapse = ", "), "; available: capability")
+  }
   capability_fn <- match.arg(capability_fn, c("inv_sqrt", "inv", "inv_asinh"))
   gdp_basis <- match.arg(gdp_basis, c("mer", "ppp"))
   if (length(gdp_years) != 2 || any(is.na(gdp_years)) || gdp_years[1] > gdp_years[2] || gdp_years[1] < 1990 ||
@@ -79,6 +85,7 @@ fs_options <- function(rule = "equal_per_capita", gas = "net_co2", warming = 1.5
   structure(list(rule = rule, gas = gas, warming = warming, likelihood = 50, start = as.integer(start), end = end,
                  pop_end = as.integer(pop_end), single_year = single_year, budget = budget,
                  overshoot_category = overshoot_category, data_end = data_end, landuse = landuse,
-                 capability_fn = capability_fn, gdp_basis = gdp_basis, gdp_years = as.integer(gdp_years)),
+                 modifiers = modifiers, capability_fn = capability_fn, gdp_basis = gdp_basis,
+                 gdp_years = as.integer(gdp_years)),
             class = "fs_options")
 }

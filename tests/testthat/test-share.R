@@ -181,27 +181,39 @@ test_that("five-yearly targets decline exponentially and add up to the remaining
       expect_equal(stats::integrate(f, 2025, 2025 + 40 / k)$value, r$remaining[i] * (1 - exp(-40)), tolerance = 1e-6)
       expect_equal(x$status[1], "decline")
     } else {
-      expect_true(all(x$target == 0))
       expect_equal(x$to_buy[1], -r$remaining[i])
-      expect_equal(x$status[1], "used up")
+      expect_equal(x$status[1], "debt")
     }
   }
   expect_error(fs_targets(fs_share(fs_options(gas = "gross_co2", start = 2018, end = 2025), d)), "budget window")
 })
 
-test_that("a used-up share gives zero targets", {
+test_that("a debt country moves to a constant floor by 2030 that pays the debt by 2100", {
   d <- toy_data()
   d$rcb$budget_gtco2[d$rcb$warming_c == 1.5 & d$rcb$likelihood_pct == 50] <- 125
   r <- fs_share(fs_options(warming = 1.5, start = 2018, landuse = "bookkeeping"), d)
   tg <- fs_targets(r)
-  used <- r$iso3[r$remaining <= 0]
-  expect_gt(length(used), 0)
-  expect_true(all(tg$target[tg$iso3 %in% used] == 0))
+  debt <- r$iso3[r$remaining <= 0]
+  expect_gt(length(debt), 0)
+  for (c in debt) {
+    i <- which(r$iso3 == c)
+    x <- tg[tg$iso3 == c, ]
+    L <- x$floor[1]
+    expect_lt(L, 0)
+    kd <- log(100) / 5
+    f <- function(t) L + (r$emitted_last[i] - L) * exp(-kd * (t - 2025))
+    # emissions from 2025 to 2100 add up to the (negative) remaining fair share
+    expect_equal(stats::integrate(f, 2025, 2100)$value, r$remaining[i], tolerance = 1e-6)
+    # 99 % of the gap to the floor is closed by 2030
+    expect_equal((x$target[x$year == 2030] - L) / (r$emitted_last[i] - L), 0.01, tolerance = 1e-9)
+    expect_equal(x$target, f(x$year))
+    expect_equal(x$floor_t_per_capita[1], L / r$population[i] * 1000)
+  }
 })
 
 test_that("capability weights person-years by F(GDP per person)", {
   d <- toy_data()
-  o <- fs_options(rule = "capability", gas = "gross_co2", start = 2020, end = 2025, gdp_years = c(2018, 2025))
+  o <- fs_options(modifiers = "capability", gas = "gross_co2", start = 2020, end = 2025, gdp_years = c(2018, 2025))
   r <- fs_share(o, d)
   expect_true(fs_check(r))
   years <- 2020:2025
@@ -215,7 +227,7 @@ test_that("capability weights person-years by F(GDP per person)", {
   expect_equal(r$gdp_per_capita, c(40000, 4000, ybar_world))
   expect_equal(attr(r, "coverage")$no_gdp, "CCC")
   # the other weight functions and PPP
-  r2 <- fs_share(fs_options(rule = "capability", gas = "gross_co2", start = 2020, end = 2025, gdp_years = c(2018, 2025),
+  r2 <- fs_share(fs_options(modifiers = "capability", gas = "gross_co2", start = 2020, end = 2025, gdp_years = c(2018, 2025),
                             capability_fn = "inv", gdp_basis = "ppp"), d)
   yp <- (50000 * pop_g[["A"]] + 12000 * pop_g[["B"]]) / sum(pop_g)
   w2 <- (1 / c(50000, 12000, yp)) * c(pyA, pyB, pyC)
@@ -229,8 +241,22 @@ test_that("capability with equal GDP per person gives equal per capita", {
   d$gdp <- rbind(d$gdp, data.frame(iso3 = "CCC", year = 2018:2025, gdppc_mer = 1, source_mer = "test",
                                    gdppc_ppp = 1, source_ppp = "test"))
   d$gdp$gdppc_mer <- 10000
-  a <- fs_share(fs_options(rule = "capability", warming = 1.8, start = 2018, gdp_years = c(2018, 2025)), d)
+  a <- fs_share(fs_options(modifiers = "capability", warming = 1.8, start = 2018, gdp_years = c(2018, 2025)), d)
   b <- fs_share(fs_options(warming = 1.8, start = 2018), d)
   expect_equal(a$share, b$share)
   expect_equal(a$remaining, b$remaining)
+})
+
+test_that("capability is a modifier of the one rule", {
+  expect_error(fs_options(rule = "capability"))
+  expect_error(fs_options(modifiers = "need"), "unknown modifier")
+  o <- fs_options(modifiers = "capability")
+  expect_equal(o$rule, "equal_per_capita")
+  expect_equal(o$modifiers, "capability")
+  expect_equal(fs_options()$modifiers, character(0))
+  d <- toy_data()
+  res <- fs_run(list(fs_options(warming = 1.7, start = 2018),
+                     fs_options(warming = 1.7, start = 2018, modifiers = "capability", gdp_years = c(2018, 2025))), d)
+  expect_setequal(unique(res$modifiers), c("none", "capability"))
+  expect_true(all(res$rule == "equal_per_capita"))
 })
