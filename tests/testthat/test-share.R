@@ -198,3 +198,39 @@ test_that("a used-up share gives zero targets", {
   expect_gt(length(used), 0)
   expect_true(all(tg$target[tg$iso3 %in% used] == 0))
 })
+
+test_that("capability weights person-years by F(GDP per person)", {
+  d <- toy_data()
+  o <- fs_options(rule = "capability", gas = "gross_co2", start = 2020, end = 2025, gdp_years = c(2018, 2025))
+  r <- fs_share(o, d)
+  expect_true(fs_check(r))
+  years <- 2020:2025
+  pyA <- 1100 * 6; pyB <- sum(2000 + 10 * (years - 2018)); pyC <- 500 * 6
+  # CCC has no GDP: it gets the population-weighted world average over gdp_years
+  pop_g <- c(A = 1100 * 8, B = sum(2000 + 10 * (2018:2025 - 2018)))
+  ybar_world <- (40000 * pop_g[["A"]] + 4000 * pop_g[["B"]]) / sum(pop_g)
+  x <- 1 / sqrt(c(40000, 4000, ybar_world))
+  w <- x * c(pyA, pyB, pyC)
+  expect_equal(r$share, w / sum(w))
+  expect_equal(r$gdp_per_capita, c(40000, 4000, ybar_world))
+  expect_equal(attr(r, "coverage")$no_gdp, "CCC")
+  # the other weight functions and PPP
+  r2 <- fs_share(fs_options(rule = "capability", gas = "gross_co2", start = 2020, end = 2025, gdp_years = c(2018, 2025),
+                            capability_fn = "inv", gdp_basis = "ppp"), d)
+  yp <- (50000 * pop_g[["A"]] + 12000 * pop_g[["B"]]) / sum(pop_g)
+  w2 <- (1 / c(50000, 12000, yp)) * c(pyA, pyB, pyC)
+  expect_equal(r2$share, w2 / sum(w2))
+  # debts add up to zero with capability weights too
+  expect_equal(sum(r$debt), 0, tolerance = 1e-9)
+})
+
+test_that("capability with equal GDP per person gives equal per capita", {
+  d <- toy_data()
+  d$gdp <- rbind(d$gdp, data.frame(iso3 = "CCC", year = 2018:2025, gdppc_mer = 1, source_mer = "test",
+                                   gdppc_ppp = 1, source_ppp = "test"))
+  d$gdp$gdppc_mer <- 10000
+  a <- fs_share(fs_options(rule = "capability", warming = 1.8, start = 2018, gdp_years = c(2018, 2025)), d)
+  b <- fs_share(fs_options(warming = 1.8, start = 2018), d)
+  expect_equal(a$share, b$share)
+  expect_equal(a$remaining, b$remaining)
+})

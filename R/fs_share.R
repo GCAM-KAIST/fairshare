@@ -1,4 +1,7 @@
-#' Equal per capita fair shares for every country
+#' Fair shares for every country: equal per capita or capability
+#'
+#' With `rule = "capability"` every population count below is weighted by F(the country's GDP per person) (Pelz et
+#' al. 2025); otherwise the weight is 1.
 #'
 #' Window with the IPCC budget (`end = "budget"`, net CO2 only):
 #' share = the country's person-years from `start` to `pop_end` / the world's (Fanning & Hickel 2023);
@@ -15,7 +18,8 @@
 #' @param opts An `fs_options` object.
 #' @param data The list from `fs_data()`.
 #' @return A data frame, one row per country: `iso3`, `country`, `share`, `fair`, `emitted`, `remaining`,
-#'   `remaining_t_per_capita`, `years_left`, `debt`, and for `budget = "overshoot"` also `fair_peak` and `removal`.
+#'   `remaining_t_per_capita`, `years_left`, `emitted_last`, `debt`, for `budget = "overshoot"` also `fair_peak` and
+#'   `removal`, and for `rule = "capability"` also `gdp_per_capita` (the average used) and `capability_weight`.
 #'   Emissions in MtCO2 (MtCO2e for the GHG bases). Attributes: `options`, `budget`, `world_total`, `coverage`.
 fs_share <- function(opts, data) {
   stopifnot(inherits(opts, "fs_options"))
@@ -79,11 +83,30 @@ fs_share <- function(opts, data) {
     x
   }
 
+  # population weights: 1 for equal per capita; for capability F(GDP per person), the GDP per person being total GDP
+  # over total population in gdp_years (Pelz et al. 2025); countries without GDP data get the world average
+  x <- stats::setNames(rep(1, length(iso)), iso)
+  ybar <- stats::setNames(rep(NA_real_, length(iso)), iso)
+  if (identical(opts$rule, "capability")) {
+    col <- if (opts$gdp_basis == "mer") "gdppc_mer" else "gdppc_ppp"
+    gy <- opts$gdp_years[1]:opts$gdp_years[2]
+    g <- data$gdp[data$gdp$iso3 %in% iso & data$gdp$year %in% gy & !is.na(data$gdp[[col]]), c("iso3", "year", col)]
+    m <- merge(g, popw(gy), by = c("iso3", "year"))
+    yb <- tapply(m[[col]] * m$pop_thousand, m$iso3, sum) / tapply(m$pop_thousand, m$iso3, sum)
+    ybar[] <- sum(m[[col]] * m$pop_thousand) / sum(m$pop_thousand)
+    ybar[names(yb)] <- yb
+    f <- switch(opts$capability_fn, inv_sqrt = function(v) 1 / sqrt(v), inv = function(v) 1 / v,
+                inv_asinh = function(v) 1 / asinh(v))
+    x[] <- f(ybar)
+    coverage$no_gdp <- setdiff(iso, names(yb))
+  }
+
   # year-by-year debt over the past years of the window
   debt <- stats::setNames(rep(NA_real_, length(iso)), iso)
   if (length(past_years)) {
     px <- popw(past_years)
-    px$pshare <- px$pop_thousand / stats::ave(px$pop_thousand, px$year, FUN = sum)
+    px$w <- px$pop_thousand * x[px$iso3]
+    px$pshare <- px$w / stats::ave(px$w, px$year, FUN = sum)
     ex <- merge(e, px[, c("iso3", "year", "pshare")], all.x = TRUE)
     ex$global <- stats::ave(ex$value, ex$year, FUN = sum)
     d <- tapply(ex$value - ex$global * ex$pshare, ex$iso3, sum)
@@ -94,7 +117,8 @@ fs_share <- function(opts, data) {
   budget <- NULL
   if (!is.null(opts$single_year)) {
     px <- popw(opts$single_year)
-    share <- (px$pop_thousand / sum(px$pop_thousand))[match(iso, px$iso3)]
+    w <- px$pop_thousand * x[px$iso3]
+    share <- as.numeric((w / sum(w))[match(iso, px$iso3)])
     if (opts$single_year <= opts$data_end) {
       world <- sum(emitted)
       fair <- share * world
@@ -106,7 +130,7 @@ fs_share <- function(opts, data) {
   } else {
     py <- if (identical(opts$end, "budget")) opts$start:opts$pop_end else opts$start:opts$end
     px <- popw(py)
-    pys <- tapply(px$pop_thousand, px$iso3, sum)[iso]
+    pys <- tapply(px$pop_thousand, px$iso3, sum)[iso] * x[iso]
     share <- as.numeric(pys / sum(pys))
     world <- sum(emitted)
     if (identical(opts$end, "budget")) {
@@ -139,6 +163,10 @@ fs_share <- function(opts, data) {
   if (!is.null(budget) && opts$budget == "overshoot") {
     out$removal <- out$share * 1000 * budget$overshoot_countries
     out$fair_peak <- out$fair + out$removal
+  }
+  if (identical(opts$rule, "capability")) {
+    out$gdp_per_capita <- as.numeric(ybar[iso])
+    out$capability_weight <- as.numeric(x[iso])
   }
   attr(out, "options") <- opts
   attr(out, "budget") <- budget

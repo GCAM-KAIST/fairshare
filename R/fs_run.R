@@ -27,7 +27,11 @@ fs_run <- function(options = NULL, data = fs_data()) {
     budget_window <- identical(o$end, "budget") && is.null(o$single_year)
     if (is.null(r$removal)) r$removal <- NA_real_
     if (is.null(r$fair_peak)) r$fair_peak <- NA_real_
+    if (is.null(r$gdp_per_capita)) r$gdp_per_capita <- NA_real_
+    if (is.null(r$capability_weight)) r$capability_weight <- NA_real_
     r$rule <- o$rule
+    r$capability_fn <- if (o$rule == "capability") o$capability_fn else NA_character_
+    r$gdp_basis <- if (o$rule == "capability") o$gdp_basis else NA_character_
     r$gas <- o$gas
     r$landuse <- if (o$gas %in% c("net_co2", "net_ghg")) o$landuse else NA_character_
     r$warming <- if (budget_window) o$warming else NA_real_

@@ -24,7 +24,17 @@ fs_download <- function(url, file, dir = "data-raw/cache", manifest = "data-raw/
     on.exit(unlink(tmp), add = TRUE)
     old <- options(timeout = max(1800, getOption("timeout")))
     on.exit(options(old), add = TRUE)
-    utils::download.file(url, tmp, mode = "wb", quiet = TRUE)
+    for (attempt in 1:3) {
+      ok <- tryCatch({
+        utils::download.file(url, tmp, mode = "wb", quiet = TRUE, method = "libcurl")
+        TRUE
+      }, error = function(e) {
+        if (attempt == 3) stop("download failed three times: ", url, "\n", conditionMessage(e))
+        FALSE
+      })
+      if (ok) break
+      Sys.sleep(10 * attempt)
+    }
     file.rename(tmp, path)
   }
   sha <- digest::digest(file = path, algo = "sha256")

@@ -251,6 +251,54 @@ tg |>
 
 Targets for every warming level are in `reports/fair_share_targets.csv.gz`.
 
+## Capability rule: options (defaults not yet chosen)
+
+`rule = "capability"` (Pelz et al. 2025, Environ. Res. Lett. 20, 024012, https://doi.org/10.1088/1748-9326/ada45f,
+supplement eq. 2) weights each country's person-years by F(its GDP per person, total GDP over total population
+1990–2019), so its share falls as GDP per person rises; remaining = share × global total − own emissions, as for
+equal per capita. Published choices: F = 1/√y with GDP at market exchange rates. GDP: World Bank WDI; ten countries
+filled from the Maddison Project Database 2023; countries without any GDP data get the world average.
+
+```{r capability}
+cap_opts <- list(
+  "Equal per capita" = fs_options(),
+  "Capability, 1/√y, market rates (published)" = fs_options(rule = "capability"),
+  "Capability, 1/y, market rates" = fs_options(rule = "capability", capability_fn = "inv"),
+  "Capability, 1/asinh(y), market rates" = fs_options(rule = "capability", capability_fn = "inv_asinh"),
+  "Capability, 1/√y, PPP" = fs_options(rule = "capability", gdp_basis = "ppp")
+)
+cap <- bind_rows(lapply(names(cap_opts), function(k) fs_share(cap_opts[[k]], d) |> mutate(variant = k))) |>
+  mutate(variant = factor(variant, levels = names(cap_opts)))
+cov_cap <- attr(fs_share(cap_opts[[2]], d), "coverage")$no_gdp
+```
+
+Countries with no GDP data (world average used): `r paste(cov_cap, collapse = ", ")`.
+
+```{r chart-capability, fig.width = 7.1, fig.height = 6}
+cap |> filter(iso3 %in% c(sel, "KOR")) |>
+  ggplot(aes(remaining / 1000, reorder(country, remaining), colour = variant)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_point(size = 2.4) +
+  scale_colour_manual(values = fs_colours()[c(1, 7, 2, 3, 6)], name = NULL) +
+  labs(title = "Remaining fair share, net CO2, 1.5 °C (GtCO2)", x = "Remaining fair share (GtCO2)", y = NULL,
+       caption = "The 10 largest emitters of net CO2 in 2025, and Korea. Inventory land use; window from 1990.") +
+  guides(colour = guide_legend(ncol = 1)) +
+  fs_theme()
+```
+
+```{r chart-capability-pc, fig.width = 7.1, fig.height = 6}
+big25 <- d$population |> filter(year == 2025, iso3 == iso3_emissions) |> arrange(desc(pop_thousand)) |> head(25)
+cap |> filter(iso3 %in% big25$iso3, variant %in% names(cap_opts)[1:2]) |>
+  ggplot(aes(remaining_t_per_capita, reorder(country, remaining_t_per_capita), colour = variant)) +
+  geom_vline(xintercept = 0, linewidth = 0.3) +
+  geom_point(size = 2.4) +
+  scale_colour_manual(values = fs_colours()[c(1, 7)], name = NULL) +
+  labs(title = "Remaining fair share per person, net CO2, 1.5 °C (tCO2)", x = "tCO2 per person (2025 population)",
+       y = NULL, caption = "The 25 most populous countries.") +
+  guides(colour = guide_legend(ncol = 1)) +
+  fs_theme()
+```
+
 ## Alternatives to the defaults
 
 Decided 2026-12-03: population weights to 2050, overshoot amount from category C2, person-years over the whole

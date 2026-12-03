@@ -1,0 +1,107 @@
+---
+title: "GDP per person"
+subtitle: "World Bank WDI, market exchange rates and PPP, 1990–2024; Maddison Project Database 2023 to fill gaps"
+format:
+  html:
+    embed-resources: true
+    toc: true
+execute:
+  warning: false
+---
+
+```{r setup}
+root <- normalizePath("..")
+pkgload::load_all(root, quiet = TRUE)
+library(dplyr)
+library(ggplot2)
+cache <- file.path(root, "data-raw", "cache")
+man <- file.path(root, "data-raw", "manifest.csv")
+out <- file.path(root, "inst", "extdata", "gdp.csv.gz")
+```
+
+## Sources
+
+- World Bank World Development Indicators (CC BY 4.0): GDP per capita in constant 2015 US$ at market exchange
+  rates (`NY.GDP.PCAP.KD`) and in constant 2021 international $ at purchasing-power parity (`NY.GDP.PCAP.PP.KD`),
+  1990–2024. Pelz et al. 2025 (https://doi.org/10.1088/1748-9326/ada45f) use the market-rate series.
+- Maddison Project Database 2023 (https://doi.org/10.34894/INZBF2, CC BY 4.0): GDP per capita in 2011
+  international $, used only where WDI has no value.
+
+```{r download}
+api <- function(ind) paste0("https://api.worldbank.org/v2/country/all/indicator/", ind,
+                            "?format=json&per_page=20000&date=1990:2024")
+f_mer <- fs_download(api("NY.GDP.PCAP.KD"), "WDI_NY.GDP.PCAP.KD_1990-2024.json", dir = cache, manifest = man,
+                     note = "World Bank WDI GDP per capita, constant 2015 US$, CC BY 4.0")
+f_ppp <- fs_download(api("NY.GDP.PCAP.PP.KD"), "WDI_NY.GDP.PCAP.PP.KD_1990-2024.json", dir = cache, manifest = man,
+                     note = "World Bank WDI GDP per capita PPP, constant 2021 international $, CC BY 4.0")
+f_mpd <- fs_download("https://dataverse.nl/api/access/datafile/421302", "mpd2023_web.xlsx", dir = cache, manifest = man,
+                     note = "Maddison Project Database 2023, doi:10.34894/INZBF2, CC BY 4.0")
+wdi <- function(f, name) {
+  j <- jsonlite::fromJSON(f)
+  stopifnot(j[[1]]$total == nrow(j[[2]]))
+  tibble(iso3 = j[[2]]$countryiso3code, year = as.integer(j[[2]]$date), value = j[[2]]$value) |>
+    filter(iso3 != "", !is.na(value)) |> rename(!!name := value)
+}
+mer <- wdi(f_mer, "wdi_mer")
+ppp <- wdi(f_ppp, "wdi_ppp")
+mpd <- readxl::read_excel(f_mpd, sheet = "Full data") |>
+  transmute(iso3 = countrycode, year = as.integer(year), mpd = gdppc) |> filter(year >= 1990, !is.na(mpd))
+```
+
+## Countries
+
+```{r countries}
+pop <- readr::read_csv(file.path(root, "inst", "extdata", "population.csv.gz"), na = "", show_col_types = FALSE)
+fos <- readr::read_csv(file.path(root, "inst", "extdata", "co2_fossil.csv.gz"), na = "", show_col_types = FALSE)
+countries <- intersect(unique(pop$iso3_emissions), unique(fos$iso3))
+g <- tidyr::expand_grid(iso3 = countries, year = 1990:2024) |>
+  left_join(mer, by = c("iso3", "year")) |> left_join(ppp, by = c("iso3", "year")) |>
+  left_join(mpd, by = c("iso3", "year"))
+g |> summarise(countries = n_distinct(iso3), with_mer = n_distinct(iso3[!is.na(wdi_mer)]),
+               with_ppp = n_distinct(iso3[!is.na(wdi_ppp)]), with_maddison = n_distinct(iso3[!is.na(mpd)]))
+```
+
+## Filling gaps from Maddison
+
+Where WDI has no value for a country and year, the Maddison value is converted with a log-log fit of WDI on
+Maddison across all country-years that have both: log(WDI) = a + b log(Maddison).
+
+```{r fill}
+fit_mer <- lm(log(wdi_mer) ~ log(mpd), data = filter(g, !is.na(wdi_mer), !is.na(mpd)))
+fit_ppp <- lm(log(wdi_ppp) ~ log(mpd), data = filter(g, !is.na(wdi_ppp), !is.na(mpd)))
+tibble(basis = c("market rates", "PPP"), a = c(coef(fit_mer)[1], coef(fit_ppp)[1]),
+       b = c(coef(fit_mer)[2], coef(fit_ppp)[2]),
+       r_squared = c(summary(fit_mer)$r.squared, summary(fit_ppp)$r.squared))
+gdp <- g |>
+  mutate(gdppc_mer = ifelse(!is.na(wdi_mer), wdi_mer,
+                            ifelse(!is.na(mpd), exp(predict(fit_mer, newdata = data.frame(mpd = mpd))), NA)),
+         source_mer = ifelse(!is.na(wdi_mer), "WDI", ifelse(!is.na(mpd), "Maddison 2023, fitted", NA)),
+         gdppc_ppp = ifelse(!is.na(wdi_ppp), wdi_ppp,
+                            ifelse(!is.na(mpd), exp(predict(fit_ppp, newdata = data.frame(mpd = mpd))), NA)),
+         source_ppp = ifelse(!is.na(wdi_ppp), "WDI", ifelse(!is.na(mpd), "Maddison 2023, fitted", NA))) |>
+  select(iso3, year, gdppc_mer, source_mer, gdppc_ppp, source_ppp)
+# countries with any year filled from Maddison, 1990-2019
+gdp |> filter(year <= 2019, source_mer != "WDI" | source_ppp != "WDI") |> count(iso3, name = "years_filled")
+# countries with no GDP at all in 1990-2019 (they get the world average in the capability rule)
+gdp |> filter(year <= 2019) |> group_by(iso3) |> filter(all(is.na(gdppc_mer))) |> distinct(iso3) |> pull(iso3)
+```
+
+## Output
+
+```{r write}
+readr::write_csv(gdp |> mutate(across(c(gdppc_mer, gdppc_ppp), ~ round(.x, 2))), out, na = "")
+file.size(out)
+```
+
+## Chart
+
+```{r chart, fig.width = 7.1, fig.height = 4.6}
+g |> filter(!is.na(wdi_mer), !is.na(mpd)) |>
+  ggplot(aes(mpd, wdi_mer)) +
+  geom_point(size = 0.5, alpha = 0.3) +
+  geom_abline(intercept = coef(fit_mer)[1], slope = coef(fit_mer)[2], colour = fs_colours()[7], linewidth = 0.8) +
+  scale_x_log10() + scale_y_log10() +
+  labs(title = "GDP per person: WDI market rates against Maddison (US$)", x = "Maddison 2023 (2011 international $)",
+       y = "WDI (constant 2015 US$)", caption = "Country-years 1990–2022 with both values; line: the log-log fit used to fill gaps.") +
+  fs_theme()
+```
